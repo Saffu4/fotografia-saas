@@ -7,6 +7,7 @@ import { ESTADOS_PEDIDO, ESTADO_BADGE as badgeColor, categoriaDe, categoriasPara
 import { limpiarBusqueda, useDebounce, pesos } from '../lib/utilidades'
 import { buscarClientes } from '../lib/datos'
 import { avisar, confirmar } from '../components/Avisos'
+import { useRol } from '../lib/rol'
 const PAGE_SIZE = 10
 
 // "8 días" en gris; en rojo si pasa de DIAS_ATRASO. Nada si ya se entregó.
@@ -22,6 +23,7 @@ function Dias({ pedido, className = '' }) {
 }
 
 export default function Pedidos() {
+  const { puedeCobrar } = useRol() // solo caja y admin eliminan pedidos
   const [orders, setOrders] = useState([])
   const [loading, setLoading] = useState(true)
   const [search, setSearch] = useState('')
@@ -90,8 +92,9 @@ export default function Pedidos() {
 
   async function handleDelete(order) {
     if (!(await confirmar(`¿Eliminar el pedido #${order.order_number}?`, { peligro: true, aceptar: 'Eliminar' }))) return
-    const { error } = await supabase.from('orders').delete().eq('id', order.id)
+    const { data: borrados, error } = await supabase.from('orders').delete().eq('id', order.id).select('id')
     if (error) return avisar('Error: ' + error.message, 'error')
+    if (!borrados?.length) return avisar('Solo caja o el administrador pueden eliminar pedidos.', 'error')
     avisar(`Pedido #${order.order_number} eliminado`)
     setRefreshKey((k) => k + 1)
   }
@@ -162,10 +165,10 @@ export default function Pedidos() {
                   <div className="font-semibold text-sm">Saldo {pesos(o.balance)}</div>
                 </div>
               </div>
-              <div className="mt-3 grid grid-cols-3 gap-2 border-t border-panel-border/60 pt-3">
+              <div className={`mt-3 grid ${puedeCobrar ? 'grid-cols-3' : 'grid-cols-2'} gap-2 border-t border-panel-border/60 pt-3`}>
                 <button onClick={() => setDetailId(o.id)} className="py-2 rounded-lg border border-panel-border text-xs hover:bg-white/5">👁️ Ver</button>
                 <button onClick={() => openEdit(o)} className="py-2 rounded-lg border border-panel-border text-xs hover:bg-white/5">✏️ Editar</button>
-                <button onClick={() => handleDelete(o)} className="py-2 rounded-lg border border-red-500/40 text-red-400 text-xs hover:bg-red-500/10">🗑️ Eliminar</button>
+                {puedeCobrar && <button onClick={() => handleDelete(o)} className="py-2 rounded-lg border border-red-500/40 text-red-400 text-xs hover:bg-red-500/10">🗑️ Eliminar</button>}
               </div>
             </div>
           ))}
@@ -215,7 +218,7 @@ export default function Pedidos() {
                 <td className="py-3 text-right whitespace-nowrap">
                   <button onClick={() => setDetailId(o.id)} className="mr-3" title="Ver">👁️</button>
                   <button onClick={() => openEdit(o)} className="mr-3" title="Editar">✏️</button>
-                  <button onClick={() => handleDelete(o)} title="Eliminar">🗑️</button>
+                  {puedeCobrar && <button onClick={() => handleDelete(o)} title="Eliminar">🗑️</button>}
                 </td>
               </tr>
             ))}

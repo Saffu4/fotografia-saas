@@ -1,8 +1,9 @@
 import { NavLink, useNavigate } from 'react-router-dom'
 import { supabase } from '../lib/supabaseClient'
-import { useEsAdmin } from '../lib/admin'
+import { useRol, NOMBRE_ROL } from '../lib/rol'
 
 const links = [
+  { to: '/caja', label: 'Caja', labelSinCobro: 'Entregas', icon: '💵' },
   { to: '/clientes', label: 'Clientes', icon: '👥' },
   { to: '/pedidos', label: 'Pedidos', icon: '🧾' },
   { to: '/agenda', label: 'Agenda', icon: '📅' },
@@ -12,7 +13,7 @@ const links = [
 
 export default function Sidebar({ open = false, onClose = () => {} }) {
   const navigate = useNavigate()
-  const { esAdmin } = useEsAdmin()
+  const { esAdmin, puedeCobrar, rol } = useRol()
 
   async function handleLogout() {
     await supabase.auth.signOut()
@@ -33,7 +34,7 @@ export default function Sidebar({ open = false, onClose = () => {} }) {
         <img src="/logo.png" alt="" className="w-9 h-9 rounded-lg object-cover bg-white" onError={(e) => { e.currentTarget.style.display = 'none' }} />
         <div>
           <div className="font-semibold leading-tight">{import.meta.env.VITE_COMPANY_NAME || 'Panel Admin'}</div>
-          <div className="text-xs text-slate-400 leading-tight">Sistema de Gestión</div>
+          <div className="text-xs text-slate-400 leading-tight">{NOMBRE_ROL[rol] ?? 'Sistema de Gestión'}</div>
         </div>
         <button onClick={onClose} aria-label="Cerrar menú" className="ml-auto lg:hidden text-2xl leading-none text-slate-400 hover:text-white">×</button>
       </div>
@@ -53,7 +54,7 @@ export default function Sidebar({ open = false, onClose = () => {} }) {
             }
           >
             <span>{l.icon}</span>
-            {l.label}
+            {!puedeCobrar && l.labelSinCobro ? l.labelSinCobro : l.label}
           </NavLink>
         ))}
       </nav>

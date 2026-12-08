@@ -23,7 +23,7 @@ export default function Login() {
         setError('Correo o contraseña incorrectos. Revisa que no tenga espacios ni mayúsculas de más.')
         return
       }
-      navigate('/clientes')
+      navigate('/')
     } catch {
       setError('No hay conexión. Revisa el internet e intenta de nuevo.')
     } finally {

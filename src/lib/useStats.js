@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react'
 import { supabase } from './supabaseClient'
 
-export function useStats(refreshKey) {
+export function useStats(refreshKey, activo = true) {
   const [stats, setStats] = useState({ totalClients: 0, pendingOrders: 0, totalOrders: 0 })
 
   useEffect(() => {
+    if (!activo) return
     let cancelled = false
 
     async function load() {
@@ -25,7 +26,7 @@ export function useStats(refreshKey) {
 
     load()
     return () => { cancelled = true }
-  }, [refreshKey])
+  }, [refreshKey, activo])
 
   return stats
 }

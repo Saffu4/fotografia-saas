@@ -1,5 +1,4 @@
-import { useEffect, useState } from 'react'
-import { useAuth } from './useAuth'
+import { useRol } from './rol'
 
 // Correos que pueden ver Reportes (y descargar respaldos).
 // Se guardan como huella SHA-256 para que el correo no quede escrito en el
@@ -27,17 +26,9 @@ export async function esCorreoAdmin(correo) {
   return HUELLAS_ADMIN.includes(await huella(c))
 }
 
-// { esAdmin: true/false, cargando } según el correo de la sesión actual.
+// { esAdmin: true/false, cargando } según el rol de la cuenta (src/lib/rol.js).
+// Sin la migración de roles, es admin solo el correo de la lista de arriba.
 export function useEsAdmin() {
-  const { user, loading } = useAuth()
-  const [estado, setEstado] = useState({ esAdmin: false, cargando: true })
-
-  useEffect(() => {
-    if (loading) return
-    let vigente = true
-    esCorreoAdmin(user?.email).then((ok) => vigente && setEstado({ esAdmin: ok, cargando: false }))
-    return () => { vigente = false }
-  }, [user?.email, loading])
-
-  return estado
+  const { esAdmin, cargando } = useRol()
+  return { esAdmin, cargando }
 }
