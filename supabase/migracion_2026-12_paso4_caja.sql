@@ -15,7 +15,7 @@
 --  5) Solo caja y admin eliminan o cancelan pedidos.
 --  6) Cada abono guarda qué cuenta lo registró (no se puede falsear) y debe
 --     ser mayor que $0.
---  Además: el estado del pedido solo puede ser uno de los 5 de la lista, y
+--  Además: el estado del pedido solo puede ser uno de los 6 de la lista, y
 --  nadie cambia desde la app el número del pedido ni quién lo creó.
 --  7) Activa el aviso en tiempo real de pedidos nuevos para caja
 --     (si Realtime no está activo, la app revisa cada 15 segundos).
@@ -153,7 +153,7 @@ create trigger orders_c_control
 -- Primero se corrigen mayúsculas y espacios ("entregado " → "Entregado").
 -- Si aun así quedan estados raros, no se activa la regla y se avisa.
 update public.orders o set status = v.estado
-from (values ('Pendiente'), ('En edición'), ('Cola de impresión'), ('Entregado'), ('Cancelado')) as v(estado)
+from (values ('Pendiente'), ('En edición'), ('Cola de impresión'), ('Impreso'), ('Entregado'), ('Cancelado')) as v(estado)
 where lower(btrim(o.status)) = lower(v.estado) and o.status <> v.estado;
 
 do $$
@@ -161,13 +161,13 @@ declare
   raros int;
 begin
   select count(*) into raros from public.orders
-  where status not in ('Pendiente', 'En edición', 'Cola de impresión', 'Entregado', 'Cancelado');
+  where status not in ('Pendiente', 'En edición', 'Cola de impresión', 'Impreso', 'Entregado', 'Cancelado');
   alter table public.orders drop constraint if exists orders_estado_valido;
   if raros = 0 then
     alter table public.orders add constraint orders_estado_valido
-      check (status in ('Pendiente', 'En edición', 'Cola de impresión', 'Entregado', 'Cancelado'));
+      check (status in ('Pendiente', 'En edición', 'Cola de impresión', 'Impreso', 'Entregado', 'Cancelado'));
   else
-    raise notice 'Hay % pedidos con un estado fuera de la lista; corrígelos y vuelve a correr este script: select order_number, status from orders where status not in (''Pendiente'', ''En edición'', ''Cola de impresión'', ''Entregado'', ''Cancelado'');', raros;
+    raise notice 'Hay % pedidos con un estado fuera de la lista; corrígelos y vuelve a correr este script: select order_number, status from orders where status not in (''Pendiente'', ''En edición'', ''Cola de impresión'', ''Impreso'', ''Entregado'', ''Cancelado'');', raros;
   end if;
 end $$;
 

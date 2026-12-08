@@ -151,5 +151,7 @@ duplicar datos):
 7. `supabase/migracion_2026-12_paso4_caja.sql` — reglas de caja y entregas.
 8. `supabase/migracion_2026-12_paso5_opciones.sql` — listas editables en
    Configuración.
+9. `supabase/migracion_2026-12_paso6_impreso.sql` — estado "Impreso" y regla
+   de estados válidos.
 
 Para una base nueva: `schema.sql` y después todas las migraciones en orden.

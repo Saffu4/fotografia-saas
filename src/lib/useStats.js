@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { supabase } from './supabaseClient'
+import { ESTADOS_ACTIVOS } from './constantes'
 
 export function useStats(refreshKey, activo = true) {
   const [stats, setStats] = useState({ totalClients: 0, pendingOrders: 0, totalOrders: 0 })
@@ -11,7 +12,7 @@ export function useStats(refreshKey, activo = true) {
     async function load() {
       const [clientsRes, pendingRes, ordersRes] = await Promise.all([
         supabase.from('clients').select('id', { count: 'exact', head: true }),
-        supabase.from('orders').select('id', { count: 'exact', head: true }).in('status', ['Pendiente', 'En edición', 'Cola de impresión']),
+        supabase.from('orders').select('id', { count: 'exact', head: true }).in('status', ESTADOS_ACTIVOS),
         supabase.from('orders').select('id', { count: 'exact', head: true }),
       ])
 
