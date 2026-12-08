@@ -79,7 +79,8 @@ export default function Caja() {
 
     const consultas = [q]
     if (puedeCobrar) {
-      consultas.push(supabase.from('payments').select('amount').gte('payment_date', inicioDeHoy()))
+      const hoy0 = inicioDeHoy()
+      consultas.push(supabase.from('payments').select('amount, payment_date, created_at').or(`payment_date.gte.${hoy0},created_at.gte.${hoy0}`))
     }
     const [{ data, error, count }, pagosHoy] = await Promise.all(consultas)
     if (!vigente.ok) return
@@ -88,7 +89,13 @@ export default function Caja() {
       setTotal(count ?? 0)
     }
     if (pagosHoy?.data) {
-      setHoy({ suma: pagosHoy.data.reduce((s, p) => s + Number(p.amount || 0), 0), cantidad: pagosHoy.data.length })
+      // Cobrado hoy = pagos con fecha de hoy. Los abonos atrasados (pagados
+      // otro día y digitados hoy) se muestran aparte y no inflan la caja.
+      const hoy0 = inicioDeHoy()
+      const deHoy = pagosHoy.data.filter((p) => new Date(p.payment_date) >= new Date(hoy0))
+      const atrasados = pagosHoy.data.filter((p) => !deHoy.includes(p))
+      const sumar = (l) => l.reduce((s, p) => s + Number(p.amount || 0), 0)
+      setHoy({ suma: sumar(deHoy), cantidad: deHoy.length, atrasados: sumar(atrasados), cantAtrasados: atrasados.length })
     }
     setLoading(false)
   }
@@ -130,6 +137,11 @@ export default function Caja() {
           <span className="text-right">
             <b className="text-lg text-green-400">{pesos(hoy.suma)}</b>
             <span className="ml-2 text-xs text-slate-500">{hoy.cantidad} {hoy.cantidad === 1 ? 'abono' : 'abonos'}</span>
+            {hoy.cantAtrasados > 0 && (
+              <span className="block text-xs text-amber-300">
+                + {pesos(hoy.atrasados)} digitados hoy con fecha anterior ({hoy.cantAtrasados}), no cuentan en la caja de hoy
+              </span>
+            )}
           </span>
         </div>
       )}

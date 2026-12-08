@@ -2,8 +2,8 @@ import { useEffect, useState } from 'react'
 import { supabase } from '../lib/supabaseClient'
 import Modal from './Modal'
 import CampoDinero from './CampoDinero'
-import { ESTADOS_PEDIDO, categoriaDe } from '../lib/constantes'
-import { recalcularSaldo, eliminarAbono } from '../lib/pedidos'
+import { ESTADOS_PEDIDO, categoriaDe, fechaLocalInput } from '../lib/constantes'
+import { recalcularSaldo, eliminarAbono, fechaDePagoISO, diasEntre } from '../lib/pedidos'
 import { pesos, aPesosNumero, enlaceWhatsApp, telefonoWhatsApp } from '../lib/utilidades'
 import { avisar, confirmar } from './Avisos'
 import { useRol } from '../lib/rol'
@@ -22,6 +22,9 @@ export default function PedidoDetalleModal({ orderId, onClose, onChanged, tabIni
   const [notes, setNotes] = useState([])
   const [status, setStatus] = useState('')
   const [newPayment, setNewPayment] = useState('')
+  // Fecha real del pago: hoy por defecto; una pasada para abonos que estaban en papel.
+  const [fechaPago, setFechaPago] = useState(() => fechaLocalInput(new Date()))
+  const [editandoFecha, setEditandoFecha] = useState(null) // { id, valor }
   const [newNote, setNewNote] = useState('')
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
@@ -73,18 +76,35 @@ export default function PedidoDetalleModal({ orderId, onClose, onChanged, tabIni
     e.preventDefault()
     const amount = aPesosNumero(newPayment)
     if (!amount || amount <= 0 || saving) return
+    const fecha = fechaDePagoISO(fechaPago)
+    if (fecha === undefined) return avisar('La fecha del pago no puede ser futura.', 'error')
     const saldo = Number(order.balance || 0)
     if (amount > saldo && !(await confirmar(`El abono (${pesos(amount)}) es mayor que el saldo pendiente (${pesos(saldo)}).\n¿Registrarlo de todas formas?`, { titulo: 'Abono mayor que el saldo', aceptar: 'Registrar' }))) return
     setSaving(true)
-    const { error } = await supabase.from('payments').insert({ order_id: orderId, amount })
+    const { error } = await supabase.from('payments').insert({ order_id: orderId, amount, ...(fecha ? { payment_date: fecha } : {}) })
     if (error) { setSaving(false); return avisar('Error: ' + error.message, 'error') }
     const { error: errSaldo } = await recalcularSaldo(orderId)
     if (errSaldo) avisar('El abono se guardó, pero no se pudo actualizar el saldo: ' + errSaldo.message, 'error')
     setNewPayment('')
-    avisar(`Abono de ${pesos(amount)} registrado`)
+    setFechaPago(fechaLocalInput(new Date()))
+    avisar(fecha ? `Abono de ${pesos(amount)} registrado con fecha ${new Date(fecha).toLocaleDateString('es-CO')}` : `Abono de ${pesos(amount)} registrado`)
     setUltimoAbono(amount)
     await loadAll()
     setSaving(false)
+    onChanged()
+  }
+
+  async function guardarFecha(p) {
+    const fecha = fechaDePagoISO(editandoFecha.valor)
+    if (fecha === undefined) return avisar('La fecha del pago no puede ser futura.', 'error')
+    setSaving(true)
+    const { error } = await supabase.from('payments')
+      .update({ payment_date: fecha ?? new Date().toISOString() }).eq('id', p.id)
+    setSaving(false)
+    if (error) return avisar('Error: ' + error.message, 'error')
+    setEditandoFecha(null)
+    avisar('Fecha del abono corregida')
+    await loadAll()
     onChanged()
   }
 
@@ -345,15 +365,30 @@ export default function PedidoDetalleModal({ orderId, onClose, onChanged, tabIni
             </div>
           ) : (
           <>
-          <form onSubmit={handleAddPayment} className="flex gap-2 mb-4">
+          <form onSubmit={handleAddPayment} className="flex flex-wrap gap-2 mb-4">
             <CampoDinero
               placeholder="Monto del abono" mostrarAyuda
               value={newPayment}
               onChange={setNewPayment}
               className="py-2 rounded-lg bg-panel-bg border border-panel-border"
             />
+            <label className="self-start flex items-center gap-2 text-xs text-slate-400">
+              Fecha del pago
+              <input
+                type="date" required
+                max={fechaLocalInput(new Date())}
+                value={fechaPago}
+                onChange={(e) => setFechaPago(e.target.value)}
+                className="px-2 py-2 rounded-lg bg-panel-bg border border-panel-border text-sm text-slate-200"
+              />
+            </label>
             <button disabled={saving} className="self-start px-4 py-2 rounded-lg bg-panel-orange font-medium hover:bg-orange-600 disabled:opacity-50">Registrar</button>
           </form>
+          {fechaPago !== fechaLocalInput(new Date()) && (
+            <p className="-mt-2 mb-4 text-xs text-amber-300">
+              Abono atrasado: contará en la caja y los reportes del {fechaPago.split('-').reverse().join('/')}, no en los de hoy.
+            </p>
+          )}
           {Number(order.balance) > 0 && (
             <button
               type="button" onClick={() => setNewPayment(Number(order.balance))}
@@ -368,7 +403,35 @@ export default function PedidoDetalleModal({ orderId, onClose, onChanged, tabIni
             {payments.length === 0 && <li className="py-3 text-slate-500">Sin abonos registrados.</li>}
             {payments.map((p) => (
               <li key={p.id} className="py-2 flex items-center gap-3">
-                <span className="flex-1">{new Date(p.payment_date).toLocaleDateString('es-CO')}</span>
+                {editandoFecha?.id === p.id ? (
+                  <span className="flex-1 flex items-center gap-2">
+                    <input
+                      type="date" autoFocus
+                      max={fechaLocalInput(new Date())}
+                      value={editandoFecha.valor}
+                      onChange={(e) => setEditandoFecha({ id: p.id, valor: e.target.value })}
+                      className="px-2 py-1 rounded-lg bg-panel-bg border border-panel-border text-sm"
+                    />
+                    <button type="button" disabled={saving} onClick={() => guardarFecha(p)} className="text-xs text-panel-orange hover:underline">Guardar</button>
+                    <button type="button" onClick={() => setEditandoFecha(null)} className="text-xs text-slate-400 hover:underline">Cancelar</button>
+                  </span>
+                ) : (
+                  <span className="flex-1">
+                    {new Date(p.payment_date).toLocaleDateString('es-CO')}
+                    {p.created_at && diasEntre(p.payment_date, p.created_at) > 0 && (
+                      <span className="ml-2 text-xs text-slate-500">digitado el {new Date(p.created_at).toLocaleDateString('es-CO')}</span>
+                    )}
+                    {puedeCobrar && (
+                      <button
+                        type="button" onClick={() => setEditandoFecha({ id: p.id, valor: fechaLocalInput(new Date(p.payment_date)) })}
+                        title="Corregir la fecha del pago" aria-label="Corregir la fecha del pago"
+                        className="ml-2 text-xs text-slate-500 hover:text-panel-orange"
+                      >
+                        ✏️
+                      </button>
+                    )}
+                  </span>
+                )}
                 <span className="font-medium">{pesos(p.amount)}</span>
                 {puedeCobrar && <button
                   type="button" disabled={saving} onClick={() => handleDeletePayment(p)}
