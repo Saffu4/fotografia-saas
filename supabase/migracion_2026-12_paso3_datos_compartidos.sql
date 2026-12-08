@@ -40,6 +40,37 @@ begin
   if sin_rol is not null then
     raise exception 'Estas cuentas tienen datos pero no tienen rol: %. Asígnales un rol (paso 2) y vuelve a correr este script.', sin_rol;
   end if;
+  -- Cuentas sin datos y sin rol: no frenan el script, pero se avisa.
+  select string_agg(u.email, ', ') into sin_rol
+  from auth.users u
+  where not exists (select 1 from public.perfiles p where p.user_id = u.id);
+  if sin_rol is not null then
+    raise notice 'Estas cuentas no tienen rol y no podrán ver datos: %', sin_rol;
+  end if;
+end $$;
+
+-- ---------- 0b) Borrar una cuenta ya no borra sus datos ----------
+-- Antes, eliminar un usuario en Authentication borraba en cascada sus
+-- clientes, pedidos (con sus abonos) y citas. Ahora que los datos son de
+-- todos, solo se deja vacío "quién lo creó".
+do $$
+declare
+  r record;
+begin
+  for r in
+    select c.conname, c.conrelid::regclass as tabla, a.attname as col
+    from pg_constraint c
+    join pg_attribute a on a.attrelid = c.conrelid and a.attnum = any (c.conkey)
+    where c.contype = 'f'
+      and c.confrelid = 'auth.users'::regclass
+      and c.confdeltype = 'c'
+      and c.conrelid in ('public.clients'::regclass, 'public.orders'::regclass, 'public.sessions'::regclass)
+  loop
+    execute format('alter table %s alter column %I drop not null', r.tabla, r.col);
+    execute format('alter table %s drop constraint %I', r.tabla, r.conname);
+    execute format('alter table %s add constraint %I foreign key (%I) references auth.users(id) on delete set null',
+                   r.tabla, r.conname, r.col);
+  end loop;
 end $$;
 
 -- ---------- 1) ¿La cuenta conectada es del personal? ----------
@@ -93,8 +124,23 @@ create policy sessions_crear  on public.sessions for insert with check (public.e
 create policy sessions_editar on public.sessions for update using (public.es_personal()) with check (public.es_personal());
 create policy sessions_borrar on public.sessions for delete using (public.es_personal());
 
--- Abonos (el paso 4 los restringe a caja y admin), notas y buzón.
-create policy payments_todo      on public.payments            for all using (public.es_personal()) with check (public.es_personal());
+-- Abonos: si el paso 4 ya está instalado, se conservan sus reglas (solo caja
+-- y admin cobran y eliminan pedidos); si no, todo el personal, como hoy.
+do $$
+begin
+  if to_regprocedure('public.puede_cobrar()') is not null then
+    drop policy orders_borrar on public.orders;
+    create policy orders_borrar   on public.orders   for delete using (public.puede_cobrar());
+    create policy payments_ver    on public.payments for select using (public.es_personal());
+    create policy payments_crear  on public.payments for insert with check (public.puede_cobrar());
+    create policy payments_editar on public.payments for update using (public.puede_cobrar()) with check (public.puede_cobrar());
+    create policy payments_borrar on public.payments for delete using (public.puede_cobrar());
+  else
+    create policy payments_todo on public.payments for all using (public.es_personal()) with check (public.es_personal());
+  end if;
+end $$;
+
+-- Notas y buzón: todo el personal.
 create policy observaciones_todo on public.order_observations  for all using (public.es_personal()) with check (public.es_personal());
 create policy buzon_todo         on public.company_suggestions for all using (public.es_personal()) with check (public.es_personal());
 
@@ -176,7 +222,11 @@ begin
   else
     perform setval('public.orders_numero_seq', mayor, true);
   end if;
+  raise notice 'El próximo pedido será el número %', public.formato_numero_pedido(mayor + 1);
 end $$;
+
+-- Solo los triggers usan la secuencia.
+revoke all on sequence public.orders_numero_seq from public, anon, authenticated;
 
 create or replace function public.orders_asignar_numero()
 returns trigger
@@ -209,6 +259,10 @@ revoke all on function public.siguiente_numero_pedido() from public, anon;
 grant execute on function public.siguiente_numero_pedido() to authenticated;
 
 commit;
+
+-- Antes de correr: revisa que el número de pedido más alto sea el esperado
+-- (si alguien escribió a mano un número enorme, la numeración seguiría desde ahí):
+-- select order_number from public.orders where order_number ~ '^\d+$' order by order_number::bigint desc limit 5;
 
 -- Comprobación (solo lectura): todo debe salir en 0.
 -- select count(*) as saldos_desfasados from public.orders o
