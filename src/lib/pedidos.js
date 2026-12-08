@@ -1,8 +1,8 @@
 import { supabase } from './supabaseClient'
 
 // Recalcula abonado y saldo de un pedido a partir de la tabla de pagos.
-// La base de datos tiene un trigger que hace lo mismo, pero lo repetimos aquí
-// para no depender de que el trigger esté instalado en producción.
+// Con migracion_2026-12_paso3 la base de datos ya lo hace sola (trigger);
+// esto queda para bases que todavía no tienen ese paso.
 export async function recalcularSaldo(orderId) {
   const [{ data: order, error: e1 }, { data: pagos, error: e2 }] = await Promise.all([
     supabase.from('orders').select('total').eq('id', orderId).single(),
@@ -15,9 +15,13 @@ export async function recalcularSaldo(orderId) {
   return supabase.from('orders').update({ advance, balance }).eq('id', orderId)
 }
 
-// Siguiente número de pedido (00001, 00002...). Se toma el mayor número
-// existente, no el último creado, para no repetir si alguien editó fechas.
+// Siguiente número de pedido (00001, 00002...), solo para mostrarlo en el
+// formulario. Con migracion_2026-12_paso3 el número definitivo lo asigna la
+// base de datos al guardar. Si ese paso no está, se calcula aquí con el mayor
+// número existente.
 export async function siguienteNumeroPedido() {
+  const { data: n, error } = await supabase.rpc('siguiente_numero_pedido')
+  if (!error && n) return n
   const { data } = await supabase
     .from('orders')
     .select('order_number')
