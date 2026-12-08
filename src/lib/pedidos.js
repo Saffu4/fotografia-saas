@@ -37,3 +37,25 @@ export async function eliminarAbono(pago) {
   if (error) return { error }
   return recalcularSaldo(pago.order_id)
 }
+
+// Fecha real del pago a partir de un <input type="date"> ("2026-11-15").
+// Hoy → null (la base pone la hora actual). Otro día → ese día a mediodía
+// (hora local), para que no cambie de fecha por la zona horaria.
+// Devuelve undefined si la fecha no sirve (vacía o en el futuro).
+export function fechaDePagoISO(valor, hoy = new Date()) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(valor ?? '')
+  if (!m) return undefined
+  const d = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]), 12)
+  if (Number.isNaN(d.getTime())) return undefined
+  const fin = new Date(hoy.getFullYear(), hoy.getMonth(), hoy.getDate(), 23, 59, 59)
+  if (d > fin) return undefined
+  if (d.toDateString() === hoy.toDateString()) return null
+  return d.toISOString()
+}
+
+// Fecha de un abono para mostrar ("15/11/2026") y, si se digitó otro día,
+// cuándo se registró.
+export function diasEntre(a, b) {
+  const d = (x) => { const t = new Date(x); return new Date(t.getFullYear(), t.getMonth(), t.getDate()) }
+  return Math.round((d(b) - d(a)) / 86400000)
+}

@@ -153,5 +153,7 @@ duplicar datos):
    Configuración.
 9. `supabase/migracion_2026-12_paso6_impreso.sql` — estado "Impreso" y regla
    de estados válidos.
+10. `supabase/migracion_2026-12_paso7_fecha_pago.sql` — fecha real del pago
+    (abonos atrasados) y fecha de digitación protegida.
 
 Para una base nueva: `schema.sql` y después todas las migraciones en orden.

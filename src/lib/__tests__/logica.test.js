@@ -97,3 +97,26 @@ describe('pedidos atrasados', () => {
     expect(diasSinEntregar({ status: 'En edición', date: '2026-11-20' }, hoy)).toBe(0)
   })
 })
+
+import { fechaDePagoISO, diasEntre } from '../pedidos'
+
+describe('fecha del pago (abonos que estaban en papel)', () => {
+  const hoy = new Date(2026, 11, 8, 18, 30) // 8 dic 2026, 6:30 p. m.
+  it('hoy usa la hora actual de la base', () => {
+    expect(fechaDePagoISO('2026-12-08', hoy)).toBeNull()
+  })
+  it('un día pasado queda ese día, a mediodía local', () => {
+    const iso = fechaDePagoISO('2026-11-15', hoy)
+    const d = new Date(iso)
+    expect([d.getFullYear(), d.getMonth(), d.getDate(), d.getHours()]).toEqual([2026, 10, 15, 12])
+  })
+  it('rechaza fechas futuras o vacías', () => {
+    expect(fechaDePagoISO('2026-12-09', hoy)).toBeUndefined()
+    expect(fechaDePagoISO('', hoy)).toBeUndefined()
+    expect(fechaDePagoISO('15/11/2026', hoy)).toBeUndefined()
+  })
+  it('cuenta los días entre el pago y el registro', () => {
+    expect(diasEntre('2026-11-15T17:00:00Z', '2026-12-08T23:00:00Z')).toBeGreaterThanOrEqual(23)
+    expect(diasEntre('2026-12-08T15:00:00Z', '2026-12-08T20:00:00Z')).toBe(0)
+  })
+})
