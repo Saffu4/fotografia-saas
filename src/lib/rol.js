@@ -11,11 +11,14 @@ import { esCorreoAdmin } from './admin'
 
 let cache = { userId: null, promesa: null }
 
+// Códigos de "la función no existe" (migración de roles sin correr).
+const NO_INSTALADO = ['PGRST202', '42883']
+
 async function cargarRol(user) {
   const { data, error } = await supabase.rpc('mi_rol')
   if (!error && data) return data
   if (await esCorreoAdmin(user.email)) return 'admin'
-  if (error) throw error // falla de red u otra: no se guarda en caché
+  if (error && !NO_INSTALADO.includes(error.code)) throw error // falla de red: no se guarda en caché
   return null
 }
 
@@ -51,6 +54,7 @@ export function useRol() {
   useEffect(() => {
     if (loading) return
     let vigente = true
+    setEstado((e) => ({ ...e, puedeCobrar: false, esAdmin: false, esCaja: false, cargando: true }))
     obtenerRol(user).then((rol) => vigente && setEstado({ ...permisosDe(rol), cargando: false }))
     return () => { vigente = false }
   }, [user?.id, loading])

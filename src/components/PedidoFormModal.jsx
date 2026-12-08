@@ -61,6 +61,9 @@ export default function PedidoFormModal({ order, inicial, onClose, onSaved }) {
     if (!order && abonoInicial > aPesosNumero(form.total)) {
       return avisar('El abono inicial no puede ser mayor que el total.', 'error')
     }
+    if (!puedeCobrar && form.status === 'Cancelado' && (order?.status ?? '') !== 'Cancelado') {
+      return avisar('Solo caja o el administrador pueden cancelar pedidos.', 'error')
+    }
     const entregaConSaldo = form.status === 'Entregado' && order?.status !== 'Entregado' && balance > 0
     if (entregaConSaldo && !puedeCobrar) {
       return avisar(`Este pedido tiene saldo pendiente de ${pesos(balance)}. El cliente debe pagar en caja antes de entregarlo.`, 'error')
@@ -81,6 +84,8 @@ export default function PedidoFormModal({ order, inicial, onClose, onSaved }) {
       status: form.status,
       observations: form.observations,
     }
+    // Quien no cobra no envía el total al editar (la base no le deja cambiarlo).
+    if (order && !puedeCobrar) delete payload.total
 
     // El abono NO se guarda directo en orders.advance: se registra como un
     // pago en la tabla payments. Antes se guardaba directo y, al registrar el
@@ -107,10 +112,16 @@ export default function PedidoFormModal({ order, inicial, onClose, onSaved }) {
       orderId = created?.id
       if (created?.order_number) payload.order_number = created.order_number // el que asignó la base
 
+      // Si el pedido ya se creó pero el abono falla, NO se deja el formulario
+      // abierto: volver a guardar crearía un pedido repetido.
       if (!error && abonoInicial > 0) {
-        ;({ error } = await supabase.from('payments').insert({
-          order_id: orderId, amount: abonoInicial,
-        }))
+        const { error: errAbono } = await supabase.from('payments').insert({ order_id: orderId, amount: abonoInicial })
+        if (errAbono) {
+          setSaving(false)
+          avisar(`Pedido #${payload.order_number} creado, pero el abono no se registró (${errAbono.message}). Regístralo en Caja.`, 'error')
+          onSaved({ id: orderId, nuevo: true })
+          return
+        }
       }
     }
 

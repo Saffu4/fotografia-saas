@@ -12,8 +12,11 @@
 --  4) Solo caja y admin marcan como "Entregado" un pedido con saldo
 --     pendiente. Empleados y operador solo pueden entregar lo ya pagado,
 --     así el cliente tiene que pasar por caja.
---  5) Solo caja y admin eliminan pedidos.
---  6) Cada abono guarda qué cuenta lo registró.
+--  5) Solo caja y admin eliminan o cancelan pedidos.
+--  6) Cada abono guarda qué cuenta lo registró (no se puede falsear) y debe
+--     ser mayor que $0.
+--  Además: el estado del pedido solo puede ser uno de los 5 de la lista, y
+--  nadie cambia desde la app el número del pedido ni quién lo creó.
 --  7) Activa el aviso en tiempo real de pedidos nuevos para caja
 --     (si Realtime no está activo, la app revisa cada 15 segundos).
 -- ============================================================
@@ -42,6 +45,33 @@ grant execute on function public.puede_cobrar() to authenticated;
 alter table public.payments
   add column if not exists registrado_por uuid default auth.uid() references auth.users(id) on delete set null;
 
+-- Abonos nuevos o editados deben ser mayores que $0 (no revisa los viejos).
+alter table public.payments drop constraint if exists payments_monto_positivo;
+alter table public.payments add constraint payments_monto_positivo check (amount > 0) not valid;
+
+-- registrado_por siempre es la cuenta conectada y no se cambia después.
+create or replace function public.payments_registrado_por()
+returns trigger
+language plpgsql
+set search_path = public
+as $$
+begin
+  if auth.uid() is not null then
+    if tg_op = 'INSERT' then
+      new.registrado_por := auth.uid();
+    else
+      new.registrado_por := old.registrado_por;
+    end if;
+  end if;
+  return new;
+end $$;
+revoke all on function public.payments_registrado_por() from public, anon, authenticated;
+
+drop trigger if exists payments_quien on public.payments;
+create trigger payments_quien
+  before insert or update on public.payments
+  for each row execute function public.payments_registrado_por();
+
 drop policy if exists payments_todo    on public.payments;
 drop policy if exists payments_ver     on public.payments;
 drop policy if exists payments_crear   on public.payments;
@@ -66,7 +96,17 @@ language plpgsql security definer
 set search_path = public
 as $$
 begin
-  if auth.uid() is null or public.puede_cobrar() then
+  if auth.uid() is null then
+    return new; -- SQL Editor o tareas internas
+  end if;
+
+  -- El número y quién lo creó no se cambian desde la app.
+  if tg_op = 'UPDATE' then
+    new.order_number := old.order_number;
+    new.user_id      := old.user_id;
+  end if;
+
+  if public.puede_cobrar() then
     if coalesce(new.total, 0) < 0 then
       raise exception 'El total no puede ser negativo.' using errcode = 'check_violation';
     end if;
@@ -81,6 +121,16 @@ begin
     if new.total is distinct from old.total then
       raise exception 'Solo caja o el administrador pueden cambiar el total de un pedido.' using errcode = 'insufficient_privilege';
     end if;
+  end if;
+
+  if new.status = 'Cancelado' and (tg_op = 'INSERT' or old.status is distinct from 'Cancelado') then
+    raise exception 'Solo caja o el administrador pueden cancelar pedidos.' using errcode = 'insufficient_privilege';
+  end if;
+
+  if new.status = 'Entregado'
+     and (tg_op = 'INSERT' or old.status is distinct from 'Entregado')
+     and coalesce(new.total, 0) <= 0 then
+    raise exception 'Este pedido no tiene total. Caja debe revisarlo antes de entregarlo.' using errcode = 'insufficient_privilege';
   end if;
 
   if new.status = 'Entregado'
@@ -99,6 +149,28 @@ create trigger orders_c_control
   before insert or update on public.orders
   for each row execute function public.orders_control();
 
+-- ---------- Estados válidos ----------
+-- Primero se corrigen mayúsculas y espacios ("entregado " → "Entregado").
+-- Si aun así quedan estados raros, no se activa la regla y se avisa.
+update public.orders o set status = v.estado
+from (values ('Pendiente'), ('En edición'), ('Cola de impresión'), ('Entregado'), ('Cancelado')) as v(estado)
+where lower(btrim(o.status)) = lower(v.estado) and o.status <> v.estado;
+
+do $$
+declare
+  raros int;
+begin
+  select count(*) into raros from public.orders
+  where status not in ('Pendiente', 'En edición', 'Cola de impresión', 'Entregado', 'Cancelado');
+  alter table public.orders drop constraint if exists orders_estado_valido;
+  if raros = 0 then
+    alter table public.orders add constraint orders_estado_valido
+      check (status in ('Pendiente', 'En edición', 'Cola de impresión', 'Entregado', 'Cancelado'));
+  else
+    raise notice 'Hay % pedidos con un estado fuera de la lista; corrígelos y vuelve a correr este script: select order_number, status from orders where status not in (''Pendiente'', ''En edición'', ''Cola de impresión'', ''Entregado'', ''Cancelado'');', raros;
+  end if;
+end $$;
+
 -- ---------- 7) Aviso en tiempo real de pedidos nuevos ----------
 do $$
 begin
@@ -110,3 +182,8 @@ begin
 end $$;
 
 commit;
+
+-- Revisión (solo lectura): pedidos activos sin total. Empleados y operador
+-- no podrán entregarlos; caja o el admin deben ponerles el total.
+-- select order_number, status, total from public.orders
+--   where coalesce(total, 0) <= 0 and status not in ('Entregado', 'Cancelado');
