@@ -3,6 +3,7 @@ import { Navigate, Route, Routes } from 'react-router-dom'
 import { useAuth } from './lib/useAuth'
 import { useEsAdmin } from './lib/admin'
 import { useRol } from './lib/rol'
+import { useOpcionesListas } from './lib/opciones'
 import Login from './pages/Login'
 import Restablecer from './pages/Restablecer'
 
@@ -13,14 +14,17 @@ const Agenda = lazy(() => import('./pages/Agenda'))
 const BuzonInterno = lazy(() => import('./pages/BuzonInterno'))
 const Reportes = lazy(() => import('./pages/Reportes'))
 const Caja = lazy(() => import('./pages/Caja'))
+const Configuracion = lazy(() => import('./pages/Configuracion'))
 
 const cargandoVista = <div className="min-h-screen flex items-center justify-center bg-panel-bg text-slate-400">Cargando...</div>
 
 function ProtectedRoute({ children }) {
   const { user, loading } = useAuth()
+  const opcionesListas = useOpcionesListas(user?.id) // tipos de trabajo y trabajadores
 
   if (loading) return cargandoVista
   if (!user) return <Navigate to="/login" replace />
+  if (!opcionesListas) return cargandoVista
   return <Suspense fallback={cargandoVista}>{children}</Suspense>
 }
 
@@ -51,6 +55,7 @@ export default function App() {
       <Route path="/pedidos" element={<ProtectedRoute><Pedidos /></ProtectedRoute>} />
       <Route path="/agenda" element={<ProtectedRoute><Agenda /></ProtectedRoute>} />
       <Route path="/reportes" element={<ProtectedRoute><AdminRoute><Reportes /></AdminRoute></ProtectedRoute>} />
+      <Route path="/configuracion" element={<ProtectedRoute><AdminRoute><Configuracion /></AdminRoute></ProtectedRoute>} />
       <Route path="/buzon" element={<ProtectedRoute><BuzonInterno /></ProtectedRoute>} />
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>

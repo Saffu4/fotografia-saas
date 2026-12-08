@@ -9,6 +9,7 @@ const links = [
   { to: '/agenda', label: 'Agenda', icon: '📅' },
   { to: '/reportes', label: 'Reportes', icon: '📊', soloAdmin: true },
   { to: '/buzon', label: 'Buzón Interno', icon: '📥' },
+  { to: '/configuracion', label: 'Configuración', icon: '⚙️', soloAdmin: true },
 ]
 
 export default function Sidebar({ open = false, onClose = () => {} }) {
