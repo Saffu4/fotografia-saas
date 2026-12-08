@@ -1,5 +1,5 @@
 -- ============================================================
--- Migración diciembre 2026 — Paso 2: roles (empleado, caja, admin)
+-- Migración diciembre 2026 — Paso 2: roles (empleado, operador, caja, admin)
 -- Pegar en Supabase → SQL Editor → Run. Se puede correr más de una vez.
 --
 -- NO cambia nada de lo que la aplicación hace hoy: solo crea la tabla de
@@ -11,7 +11,7 @@ begin;
 
 create table if not exists public.perfiles (
   user_id    uuid primary key references auth.users(id) on delete cascade,
-  rol        text not null check (rol in ('empleado', 'caja', 'admin')),
+  rol        text not null check (rol in ('empleado', 'operador', 'caja', 'admin')),
   nombre     text,
   created_at timestamptz not null default now()
 );
@@ -34,12 +34,24 @@ $$;
 revoke all on function public.mi_rol() from public, anon;
 grant execute on function public.mi_rol() to authenticated;
 
+-- Si la tabla ya existía con la lista vieja de roles, se actualiza.
+alter table public.perfiles drop constraint if exists perfiles_rol_check;
+alter table public.perfiles add constraint perfiles_rol_check
+  check (rol in ('empleado', 'operador', 'caja', 'admin'));
+
 commit;
+
+-- Roles:
+--   empleado  registra clientes, pedidos y agenda. No cobra.
+--   operador  impresión y corte (local de al lado). Como empleado, y su
+--             pantalla muestra si el cliente ya pagó en caja.
+--   caja      registra abonos y entrega pedidos con saldo.
+--   admin     todo, más Reportes y Configuración.
 
 
 -- ============================================================
 -- Asignar los roles. Cambia los correos y corre cada línea.
--- (La cuenta de caja se crea antes en Authentication → Users → Add user.)
+-- (Las cuentas de caja y operador se crean antes en Authentication → Users → Add user.)
 -- ============================================================
 
 -- insert into public.perfiles (user_id, rol, nombre)
@@ -48,6 +60,10 @@ commit;
 
 -- insert into public.perfiles (user_id, rol, nombre)
 --   select id, 'empleado', 'Empleados' from auth.users where email = 'CORREO-EMPLEADOS'
+--   on conflict (user_id) do update set rol = excluded.rol, nombre = excluded.nombre;
+
+-- insert into public.perfiles (user_id, rol, nombre)
+--   select id, 'operador', 'Impresión y corte' from auth.users where email = 'CORREO-OPERADOR'
 --   on conflict (user_id) do update set rol = excluded.rol, nombre = excluded.nombre;
 
 -- insert into public.perfiles (user_id, rol, nombre)
