@@ -2,10 +2,13 @@ import { useEffect, useState } from 'react'
 import Sidebar from './Sidebar'
 import StatCard from './StatCard'
 import { useStats } from '../lib/useStats'
+import { useRol } from '../lib/rol'
+import AvisoPedidosNuevos from './AvisoPedidosNuevos'
 
 export default function Layout({ title, children, showStats = true, refreshKey }) {
   const stats = useStats(refreshKey)
   const [menuOpen, setMenuOpen] = useState(false)
+  const { esCaja } = useRol()
   const empresa = import.meta.env.VITE_COMPANY_NAME || 'Panel'
 
   useEffect(() => { document.title = `${title} · ${empresa}` }, [title, empresa])
@@ -13,6 +16,7 @@ export default function Layout({ title, children, showStats = true, refreshKey }
   return (
     <div className="flex min-h-screen bg-panel-bg">
       <Sidebar open={menuOpen} onClose={() => setMenuOpen(false)} />
+      {esCaja && <AvisoPedidosNuevos />}
       <main className="flex-1 min-w-0 p-4 sm:p-6 lg:p-8">
         <div className="flex items-center gap-3 mb-4 sm:mb-6">
           <button

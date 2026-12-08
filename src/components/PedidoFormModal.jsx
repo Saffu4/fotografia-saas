@@ -8,9 +8,13 @@ import { ESTADOS_PEDIDO, opcionesCategoria, nombreCanonico, fechaLocalInput, opc
 import { recalcularSaldo, siguienteNumeroPedido } from '../lib/pedidos'
 import { aPesosNumero, pesos } from '../lib/utilidades'
 import { avisar, confirmar } from './Avisos'
+import { useRol } from '../lib/rol'
 
 export default function PedidoFormModal({ order, inicial, onClose, onSaved }) {
   const { user } = useAuth()
+  // Empleados y operador no cobran: el abono se registra en caja y el total
+  // no se cambia después de crear el pedido (la base de datos también lo exige).
+  const { puedeCobrar } = useRol()
   const [saving, setSaving] = useState(false)
   const [form, setForm] = useState({
     order_number: '',
@@ -50,12 +54,19 @@ export default function PedidoFormModal({ order, inicial, onClose, onSaved }) {
   async function handleSubmit(e) {
     e.preventDefault()
     if (!form.client_id) return avisar('Elige un cliente.', 'error')
-    const abonoInicial = aPesosNumero(form.advance)
+    const abonoInicial = puedeCobrar ? aPesosNumero(form.advance) : 0
+    if (!order && aPesosNumero(form.total) <= 0) {
+      return avisar('Escribe el total del pedido (mayor que $0).', 'error')
+    }
     if (!order && abonoInicial > aPesosNumero(form.total)) {
       return avisar('El abono inicial no puede ser mayor que el total.', 'error')
     }
-    if (order && form.status === 'Entregado' && order.status !== 'Entregado' && Number(order.balance) > 0 && !(await confirmar(
-      `Este pedido todavía debe ${pesos(order.balance)}.\n¿Guardarlo como Entregado de todas formas?`,
+    const entregaConSaldo = form.status === 'Entregado' && order?.status !== 'Entregado' && balance > 0
+    if (entregaConSaldo && !puedeCobrar) {
+      return avisar(`Este pedido tiene saldo pendiente de ${pesos(balance)}. El cliente debe pagar en caja antes de entregarlo.`, 'error')
+    }
+    if (order && entregaConSaldo && !(await confirmar(
+      `Este pedido todavía debe ${pesos(balance)}.\n¿Guardarlo como Entregado de todas formas?`,
       { titulo: 'Entregar con saldo pendiente', aceptar: 'Sí, guardar' }
     ))) return
     setSaving(true)
@@ -110,7 +121,9 @@ export default function PedidoFormModal({ order, inicial, onClose, onSaved }) {
       avisar('Error al guardar el pedido: ' + error.message, 'error')
       return
     }
-    avisar(order ? 'Pedido actualizado' : `Pedido #${payload.order_number} creado`)
+    avisar(order ? 'Pedido actualizado'
+      : puedeCobrar ? `Pedido #${payload.order_number} creado`
+      : `Pedido #${payload.order_number} creado. El cliente debe pasar a caja a pagar.`)
     onSaved({ id: orderId, nuevo: !order })
   }
 
@@ -151,16 +164,25 @@ export default function PedidoFormModal({ order, inicial, onClose, onSaved }) {
 
         <div>
           <label className="block text-sm mb-1 text-slate-300">Total *</label>
+          {order && !puedeCobrar ? (
+            <>
+              <div className="px-3 py-2 text-slate-200">{pesos(form.total)}</div>
+              <p className="text-xs text-slate-500">Solo caja o el administrador cambian el total.</p>
+            </>
+          ) : (
           <CampoDinero
             required
             value={form.total}
             onChange={(v) => setForm((f) => ({ ...f, total: v }))}
             className="py-2 rounded-lg bg-panel-bg border border-panel-border outline-none focus:border-panel-orange"
           />
+          )}
         </div>
         <div>
-          <label className="block text-sm mb-1 text-slate-300">{order ? 'Abonado' : 'Abono inicial'}</label>
-          {order ? (
+          <label className="block text-sm mb-1 text-slate-300">{order ? 'Abonado' : puedeCobrar ? 'Abono inicial' : 'Abono'}</label>
+          {!order && !puedeCobrar ? (
+            <p className="px-3 py-2 text-sm text-amber-300">💵 El cliente paga en caja.</p>
+          ) : order ? (
             <>
               <div className="px-3 py-2 text-slate-200">{pesos(abonado)}</div>
               <p className="text-xs text-slate-500">Los abonos se agregan en 👁️ Ver → Abonos / Pagos.</p>

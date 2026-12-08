@@ -6,13 +6,16 @@ import { ESTADOS_PEDIDO, categoriaDe } from '../lib/constantes'
 import { recalcularSaldo, eliminarAbono } from '../lib/pedidos'
 import { pesos, aPesosNumero, enlaceWhatsApp, telefonoWhatsApp } from '../lib/utilidades'
 import { avisar, confirmar } from './Avisos'
+import { useRol } from '../lib/rol'
 // Escapa texto antes de meterlo en el HTML del recibo impreso.
 const esc = (v) => String(v ?? '—').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))
 
 const TABS = ['Detalles Generales', 'Abonos / Pagos', 'Observaciones']
 
-export default function PedidoDetalleModal({ orderId, onClose, onChanged }) {
-  const [tab, setTab] = useState(TABS[0])
+export default function PedidoDetalleModal({ orderId, onClose, onChanged, tabInicial }) {
+  const { puedeCobrar } = useRol()
+  const [tab, setTab] = useState(tabInicial ?? TABS[0])
+  const [ultimoAbono, setUltimoAbono] = useState(null) // para ofrecer el recibo justo después de cobrar
   const [order, setOrder] = useState(null)
   const [client, setClient] = useState(null)
   const [payments, setPayments] = useState([])
@@ -46,6 +49,9 @@ export default function PedidoDetalleModal({ orderId, onClose, onChanged }) {
   // "Actualizar Estado" y, si se cerraba la ventana, el cambio se perdía).
   async function cambiarEstado(nuevo) {
     const anterior = status
+    if (nuevo === 'Entregado' && Number(order.balance) > 0 && !puedeCobrar) {
+      return avisar(`Este pedido tiene saldo pendiente de ${pesos(order.balance)}. El cliente debe pagar en caja antes de entregarlo.`, 'error')
+    }
     if (nuevo === 'Entregado' && Number(order.balance) > 0 && !(await confirmar(
       `Este pedido todavía debe ${pesos(order.balance)}.\n¿Marcarlo como Entregado de todas formas?`,
       { titulo: 'Entregar con saldo pendiente', aceptar: 'Sí, entregar' }
@@ -73,6 +79,7 @@ export default function PedidoDetalleModal({ orderId, onClose, onChanged }) {
     if (errSaldo) avisar('El abono se guardó, pero no se pudo actualizar el saldo: ' + errSaldo.message, 'error')
     setNewPayment('')
     avisar(`Abono de ${pesos(amount)} registrado`)
+    setUltimoAbono(amount)
     await loadAll()
     setSaving(false)
     onChanged()
@@ -83,7 +90,7 @@ export default function PedidoDetalleModal({ orderId, onClose, onChanged }) {
     setSaving(true)
     const { error } = await eliminarAbono(p)
     if (error) avisar('Error: ' + error.message, 'error')
-    else avisar('Abono eliminado')
+    else { avisar('Abono eliminado'); setUltimoAbono(null) }
     await loadAll()
     setSaving(false)
     onChanged()
@@ -307,6 +314,34 @@ export default function PedidoDetalleModal({ orderId, onClose, onChanged }) {
 
       {tab === 'Abonos / Pagos' && (
         <div>
+          {ultimoAbono !== null && (
+            <div className="mb-4 rounded-lg border border-green-500/40 bg-green-500/10 p-3 text-sm">
+              <div className="font-medium text-green-300">
+                ✓ Abono de {pesos(ultimoAbono)} registrado · Saldo {Number(order.balance) > 0 ? pesos(order.balance) : 'pagado'}
+              </div>
+              <div className="mt-2 flex flex-wrap gap-2">
+                <a
+                  href={enlaceWhatsApp(client?.phone, textoRecibo())} target="_blank" rel="noreferrer"
+                  className="px-3 py-2 rounded-lg bg-green-600 hover:bg-green-500 text-white font-medium"
+                >
+                  📲 Enviar recibo por WhatsApp
+                </a>
+                <button type="button" onClick={handlePrint} className="px-3 py-2 rounded-lg border border-panel-border text-slate-300 hover:bg-white/5">
+                  🖨️ Imprimir recibo
+                </button>
+              </div>
+              {!telefonoWhatsApp(client?.phone) && (
+                <p className="mt-2 text-xs text-amber-300">El cliente no tiene un celular válido: WhatsApp se abrirá para que elijas el contacto.</p>
+              )}
+            </div>
+          )}
+          {!puedeCobrar ? (
+            <div className="mb-4 rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-sm text-amber-200">
+              💵 Los abonos se registran en <b>caja</b>.
+              {Number(order.balance) > 0 ? ` El cliente debe pagar ${pesos(order.balance)} allá.` : ' Este pedido ya está pagado.'}
+            </div>
+          ) : (
+          <>
           <form onSubmit={handleAddPayment} className="flex gap-2 mb-4">
             <CampoDinero
               placeholder="Monto del abono" mostrarAyuda
@@ -324,19 +359,21 @@ export default function PedidoDetalleModal({ orderId, onClose, onChanged }) {
               Pagar saldo completo ({pesos(order.balance)})
             </button>
           )}
+          </>
+          )}
           <ul className="divide-y divide-panel-border/60 text-sm">
             {payments.length === 0 && <li className="py-3 text-slate-500">Sin abonos registrados.</li>}
             {payments.map((p) => (
               <li key={p.id} className="py-2 flex items-center gap-3">
                 <span className="flex-1">{new Date(p.payment_date).toLocaleDateString('es-CO')}</span>
                 <span className="font-medium">{pesos(p.amount)}</span>
-                <button
+                {puedeCobrar && <button
                   type="button" disabled={saving} onClick={() => handleDeletePayment(p)}
                   title="Eliminar abono" aria-label="Eliminar abono"
                   className="h-8 w-8 rounded-lg text-slate-500 hover:text-red-400 hover:bg-red-500/10 disabled:opacity-40"
                 >
                   ✕
-                </button>
+                </button>}
               </li>
             ))}
           </ul>
