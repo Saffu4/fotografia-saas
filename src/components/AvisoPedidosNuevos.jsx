@@ -11,9 +11,14 @@ import { pesos } from '../lib/utilidades'
 
 const REVISAR_MS = 15000
 const MAX_VISIBLES = 3
+// Se revisa un poco hacia atrás porque created_at es la hora en que empezó a
+// guardarse el pedido y puede llegar unos segundos tarde. Los repetidos se
+// descartan con `vistos`.
+const MARGEN_MS = 2 * 60000
 
 // Se guarda fuera del componente para no perder la cola al cambiar de página.
-const estado = { desde: null, cola: [], vistos: new Set(), oyentes: new Set() }
+// Si entra otra cuenta en el mismo navegador, se reinicia.
+const estado = { userId: null, desde: null, cola: [], vistos: new Set(), oyentes: new Set() }
 const avisarCambio = () => estado.oyentes.forEach((f) => f([...estado.cola]))
 
 function sonar() {
@@ -31,26 +36,40 @@ function sonar() {
   } catch { /* sin sonido: no pasa nada */ }
 }
 
+const restar = (iso, ms) => new Date(new Date(iso).getTime() - ms).toISOString()
+
 async function revisar(miId) {
+  if (estado.userId !== miId) {
+    estado.userId = miId
+    estado.desde = null
+    estado.cola = []
+    estado.vistos = new Set()
+    avisarCambio()
+  }
   if (!estado.desde) {
     // Punto de partida: el pedido más reciente que ya existe (hora del
-    // servidor, no del reloj de este equipo).
+    // servidor, no del reloj de este equipo). Lo que ya existía no se avisa.
     const { data } = await supabase.from('orders').select('created_at').order('created_at', { ascending: false }).limit(1)
-    estado.desde = data?.[0]?.created_at ?? new Date().toISOString()
+    const desde = data?.[0]?.created_at ?? new Date().toISOString()
+    const { data: recientes } = await supabase.from('orders').select('id').gte('created_at', restar(desde, MARGEN_MS))
+    ;(recientes ?? []).forEach((p) => estado.vistos.add(p.id))
+    estado.desde = desde
     return
   }
   const { data, error } = await supabase
     .from('orders')
     .select('id, order_number, work_type, total, balance, created_at, user_id, clients(name)')
-    .gt('created_at', estado.desde)
+    .gte('created_at', restar(estado.desde, MARGEN_MS))
     .order('created_at', { ascending: true })
-    .limit(20)
+    .limit(50)
   if (error || !data?.length) return
-  estado.desde = data[data.length - 1].created_at
-  const nuevos = data.filter((p) => p.user_id !== miId && !estado.vistos.has(p.id))
-  if (!nuevos.length) return
+  const ultimo = data[data.length - 1].created_at
+  if (ultimo > estado.desde) estado.desde = ultimo
+  const nuevos = data.filter((p) => !estado.vistos.has(p.id))
   nuevos.forEach((p) => estado.vistos.add(p.id))
-  estado.cola.push(...nuevos)
+  const deOtros = nuevos.filter((p) => p.user_id !== miId)
+  if (!deOtros.length) return
+  estado.cola.push(...deOtros)
   avisarCambio()
   sonar()
 }
@@ -75,8 +94,9 @@ export default function AvisoPedidosNuevos() {
     const id = user.id
     revisar(id)
     const t = setInterval(() => revisar(id), REVISAR_MS)
+    // Nombre único por montaje: un canal que se está cerrando no se reutiliza.
     const canal = supabase
-      .channel('pedidos-nuevos-caja')
+      .channel(`pedidos-nuevos-${Math.random().toString(36).slice(2)}`)
       .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'orders' }, () => revisar(id))
       .subscribe()
     return () => {

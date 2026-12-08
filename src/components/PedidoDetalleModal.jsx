@@ -49,6 +49,9 @@ export default function PedidoDetalleModal({ orderId, onClose, onChanged, tabIni
   // "Actualizar Estado" y, si se cerraba la ventana, el cambio se perdía).
   async function cambiarEstado(nuevo) {
     const anterior = status
+    if (nuevo === 'Cancelado' && !puedeCobrar) {
+      return avisar('Solo caja o el administrador pueden cancelar pedidos.', 'error')
+    }
     if (nuevo === 'Entregado' && Number(order.balance) > 0 && !puedeCobrar) {
       return avisar(`Este pedido tiene saldo pendiente de ${pesos(order.balance)}. El cliente debe pagar en caja antes de entregarlo.`, 'error')
     }

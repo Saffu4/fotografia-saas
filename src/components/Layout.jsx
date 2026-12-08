@@ -6,7 +6,7 @@ import { useRol } from '../lib/rol'
 import AvisoPedidosNuevos from './AvisoPedidosNuevos'
 
 export default function Layout({ title, children, showStats = true, refreshKey }) {
-  const stats = useStats(refreshKey)
+  const stats = useStats(refreshKey, showStats)
   const [menuOpen, setMenuOpen] = useState(false)
   const { esCaja } = useRol()
   const empresa = import.meta.env.VITE_COMPANY_NAME || 'Panel'
