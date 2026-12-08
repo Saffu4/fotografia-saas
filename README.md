@@ -62,23 +62,28 @@ src/
   lib/
     supabaseClient.js   → cliente de Supabase (lee las variables VITE_*)
     useAuth.js          → sesión del usuario
-    admin.js            → quién puede ver Reportes (correo del dueño)
-    constantes.js       → estados, categorías con color y responsables
+    rol.js              → rol de la cuenta (empleado, operador, caja, admin)
+    admin.js            → correo del dueño (respaldo si no hay roles)
+    constantes.js       → estados, paleta de colores y listas de respaldo
+    opciones.js         → carga tipos de trabajo y trabajadores desde la base
     pedidos.js          → saldo, número de pedido, eliminar abono
     datos.js            → traer muchas filas, búsqueda de clientes sin tildes
     utilidades.js       → dinero ("50.000"), WhatsApp, CSV, búsqueda
   components/
     Layout, Sidebar, Modal, Avisos (avisos y confirmaciones), CampoDinero,
     ClientePicker, ClienteHistorialModal, PedidoFormModal,
-    PedidoDetalleModal, SesionFormModal, ComprobanteCitaModal
+    PedidoDetalleModal, SesionFormModal, ComprobanteCitaModal,
+    AvisoPedidosNuevos (aviso emergente para caja)
   pages/
-    Login, Restablecer, Clientes, Pedidos, Agenda, Reportes, BuzonInterno
+    Login, Restablecer, Caja, Clientes, Pedidos, Agenda, Reportes,
+    Configuracion, BuzonInterno
 supabase/
   schema.sql            → esquema completo igual a producción
   migracion_*.sql       → cambios aplicados a la base real (ver abajo)
 ```
 
-Para cambiar categorías, colores, estados o responsables, edita solo
+Los tipos de trabajo (con su color) y los trabajadores se cambian desde la
+web, en **Configuración** (solo admin). Los estados del pedido, en
 `src/lib/constantes.js`.
 
 ## Qué hace cada módulo
@@ -95,11 +100,31 @@ Para cambiar categorías, colores, estados o responsables, edita solo
   recordatorio de cobro por WhatsApp y respaldo CSV de todas las tablas.
 - **Buzón Interno**: notas compartidas del equipo.
 
+- **Caja / Entregas**: caja ve lo pendiente por cobrar, cobra, envía el
+  recibo por WhatsApp y recibe un aviso por cada pedido nuevo. Empleados y el
+  operador de impresión y corte ven si cada pedido está PAGADO o DEBE.
+- **Configuración** (solo admin): tipos de trabajo y trabajadores.
+
+## Roles y reglas
+
+| | Empleado | Operador | Caja | Admin |
+|---|:-:|:-:|:-:|:-:|
+| Crear pedidos (total > $0) | ✅ | ✅ | ✅ | ✅ |
+| Cambiar el total después | ❌ | ❌ | ✅ | ✅ |
+| Registrar / borrar abonos | ❌ | ❌ | ✅ | ✅ |
+| Entregar un pedido que debe | ❌ | ❌ | ✅ | ✅ |
+| Eliminar pedidos | ❌ | ❌ | ✅ | ✅ |
+| Reportes y Configuración | ❌ | ❌ | ❌ | ✅ |
+
+Las reglas están en la base de datos (no solo en la pantalla). Los roles se
+asignan en el SQL Editor (ver `migracion_2026-12_roles.sql`). Una cuenta sin
+rol no ve datos.
+
 ## Notas de seguridad
 
-- Clientes y pedidos son de cada usuario; agenda, abonos, observaciones y
-  buzón los comparten todos los usuarios con sesión iniciada.
-- Reportes solo aparece para el correo configurado en `src/lib/admin.js`.
+- En Supabase → Authentication → Sign In / Providers, desactiva
+  "Allow new users to sign up": las cuentas las crea el admin en
+  Authentication → Users → Add user.
 - Para que funcione "Olvidé mi contraseña", agrega
   `https://<tu-dominio>/restablecer` en Supabase → Authentication →
   URL Configuration → Redirect URLs.
@@ -120,3 +145,11 @@ duplicar datos):
    unificadas, número de pedido único e índices.
 3. `supabase/migracion_2026-11_busqueda.sql` — búsqueda de clientes sin tildes.
 4. `supabase/migracion_2026-11_fotos.sql` — enlace de las fotos en cada pedido.
+5. `supabase/migracion_2026-12_roles.sql` — roles; luego asignarlos a cada cuenta.
+6. `supabase/migracion_2026-12_paso3_datos_compartidos.sql` — datos compartidos
+   entre cuentas con rol, saldo y número de pedido calculados por la base.
+7. `supabase/migracion_2026-12_paso4_caja.sql` — reglas de caja y entregas.
+8. `supabase/migracion_2026-12_paso5_opciones.sql` — listas editables en
+   Configuración.
+
+Para una base nueva: `schema.sql` y después todas las migraciones en orden.
