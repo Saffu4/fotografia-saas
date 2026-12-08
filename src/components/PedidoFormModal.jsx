@@ -88,12 +88,13 @@ export default function PedidoFormModal({ order, inicial, onClose, onSaved }) {
         ;({ data: created, error } = await supabase
           .from('orders')
           .insert({ ...payload, order_number: numero, advance: 0, balance: payload.total, user_id: user.id })
-          .select('id')
+          .select('id, order_number')
           .single())
         if (error?.code !== '23505') break
         numero = await siguienteNumeroPedido()
       }
       orderId = created?.id
+      if (created?.order_number) payload.order_number = created.order_number // el que asignó la base
 
       if (!error && abonoInicial > 0) {
         ;({ error } = await supabase.from('payments').insert({
