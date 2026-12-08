@@ -4,7 +4,8 @@
 
 // Días sin entregar a partir de los cuales un pedido se marca como atrasado.
 export const DIAS_ATRASO = 15
-export const ESTADOS_ACTIVOS = ['Pendiente', 'En edición', 'Cola de impresión']
+// Estados de un pedido que todavía no se ha entregado (Impreso = listo para entregar).
+export const ESTADOS_ACTIVOS = ['Pendiente', 'En edición', 'Cola de impresión', 'Impreso']
 
 // Días desde la fecha del pedido (solo para pedidos que no se han entregado).
 export function diasSinEntregar(pedido, hoy = new Date()) {
@@ -15,12 +16,15 @@ export function diasSinEntregar(pedido, hoy = new Date()) {
   return Math.max(0, Math.round((base - inicio) / 86400000))
 }
 
-export const ESTADOS_PEDIDO = ['Pendiente', 'En edición', 'Cola de impresión', 'Entregado', 'Cancelado']
+// Si agregas un estado aquí, agrégalo también en la regla orders_estado_valido
+// (supabase/migracion_2026-12_paso4_caja.sql).
+export const ESTADOS_PEDIDO = ['Pendiente', 'En edición', 'Cola de impresión', 'Impreso', 'Entregado', 'Cancelado']
 
 export const ESTADO_BADGE = {
   'Pendiente': 'bg-amber-500/15 text-amber-400',
   'En edición': 'bg-sky-500/15 text-sky-400',
   'Cola de impresión': 'bg-violet-500/15 text-violet-400',
+  'Impreso': 'bg-cyan-500/15 text-cyan-400',
   'Entregado': 'bg-green-500/15 text-green-400',
   'Cancelado': 'bg-red-500/15 text-red-400',
 }
