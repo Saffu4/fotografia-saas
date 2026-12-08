@@ -200,11 +200,17 @@ function Seccion({ seccion, filas, alCambiar }) {
 export default function Configuracion() {
   const { user } = useAuth()
   const [filas, setFilas] = useState([])
-  const [estado, setEstado] = useState('cargando') // cargando | listo | sin_tabla
+  const [estado, setEstado] = useState('cargando') // cargando | listo | sin_tabla | error
+  const [errorMsg, setErrorMsg] = useState('')
 
   async function cargar() {
     const { data, error } = await supabase.from('opciones').select('*').order('orden').order('nombre')
-    if (error) return setEstado('sin_tabla')
+    if (error) {
+      // 42P01 / PGRST205: la tabla no existe (paso 5 sin correr).
+      if (['42P01', 'PGRST205'].includes(error.code)) return setEstado('sin_tabla')
+      setErrorMsg(error.message)
+      return setEstado('error')
+    }
     setFilas(data ?? [])
     setEstado('listo')
     await cargarOpciones(user?.id, true) // el resto de la app ve los cambios
@@ -218,6 +224,11 @@ export default function Configuracion() {
       {estado === 'sin_tabla' && (
         <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-4 text-sm text-amber-200">
           Para editar las listas desde aquí hay que correr <code>supabase/migracion_2026-12_paso5_opciones.sql</code> en Supabase.
+        </div>
+      )}
+      {estado === 'error' && (
+        <div className="rounded-xl border border-red-500/40 bg-red-500/10 p-4 text-sm text-red-200">
+          No se pudieron cargar las listas: {errorMsg}. <button onClick={cargar} className="underline">Intentar de nuevo</button>
         </div>
       )}
       {estado === 'listo' && (

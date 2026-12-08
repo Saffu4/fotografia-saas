@@ -29,13 +29,14 @@ export function cargarOpciones(userId, forzar = false) {
 
 // true cuando ya se intentó cargar (con éxito o no) para este usuario.
 export function useOpcionesListas(userId) {
-  const [listo, setListo] = useState(false)
+  const [listoPara, setListoPara] = useState(null) // id de la cuenta ya cargada
   useEffect(() => {
     if (!userId) return
     let vigente = true
-    const espera = setTimeout(() => vigente && setListo(true), 4000) // nunca bloquear la app
-    cargarOpciones(userId).finally(() => { clearTimeout(espera); if (vigente) setListo(true) })
+    const listo = () => vigente && setListoPara(userId)
+    const espera = setTimeout(listo, 4000) // nunca bloquear la app
+    cargarOpciones(userId).finally(() => { clearTimeout(espera); listo() })
     return () => { vigente = false; clearTimeout(espera) }
   }, [userId])
-  return listo
+  return Boolean(userId) && listoPara === userId
 }
