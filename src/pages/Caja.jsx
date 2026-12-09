@@ -7,7 +7,7 @@ import { ESTADO_BADGE, ESTADOS_ACTIVOS, categoriaDe } from '../lib/constantes'
 import { limpiarBusqueda, useDebounce, pesos } from '../lib/utilidades'
 import { buscarClientes } from '../lib/datos'
 import { useRol } from '../lib/rol'
-import { avisar, confirmar } from '../components/Avisos'
+import { avisar } from '../components/Avisos'
 import { enviarACaja, haceCuanto } from '../lib/pedidos'
 
 // Caja (caja y admin): pedidos por cobrar, registrar el abono y enviar el
@@ -123,11 +123,9 @@ export default function Caja() {
   }
 
   async function entregar(p) {
+    // Nadie entrega un pedido con saldo, ni caja ni admin (la base también lo exige).
     if (Number(p.balance) > 0) {
-      if (!puedeCobrar) {
-        return avisar(`Debe ${pesos(p.balance)}. El cliente tiene que pagar en caja antes de entregarlo.`, 'error')
-      }
-      if (!(await confirmar(`Este pedido todavía debe ${pesos(p.balance)}.\n¿Entregarlo de todas formas?`, { titulo: 'Entregar con saldo pendiente', aceptar: 'Sí, entregar' }))) return
+      return avisar(`Debe ${pesos(p.balance)}. Registra el pago completo antes de entregarlo.`, 'error')
     }
     const { error } = await supabase.from('orders').update({ status: 'Entregado' }).eq('id', p.id)
     if (error) return avisar(error.message, 'error')
@@ -229,7 +227,7 @@ export default function Caja() {
                       ➡️ {p.enviado_a_caja ? 'Avisar de nuevo a caja' : 'Enviar a caja'}
                     </button>
                   )}
-                  {!entregado && p.status !== 'Cancelado' && (!debe || puedeCobrar) && (
+                  {!entregado && p.status !== 'Cancelado' && !debe && (
                     <button onClick={() => entregar(p)} className="flex-1 sm:flex-none px-4 py-2 rounded-lg border border-green-500/40 text-green-300 hover:bg-green-500/10">
                       ✓ Entregar
                     </button>
