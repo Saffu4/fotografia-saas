@@ -7,7 +7,7 @@ import CampoDinero from './CampoDinero'
 import { ESTADOS_PEDIDO, opcionesCategoria, nombreCanonico, fechaLocalInput, opcionesResponsable, nombreResponsable } from '../lib/constantes'
 import { recalcularSaldo, siguienteNumeroPedido } from '../lib/pedidos'
 import { aPesosNumero, pesos } from '../lib/utilidades'
-import { avisar, confirmar } from './Avisos'
+import { avisar } from './Avisos'
 import { useRol } from '../lib/rol'
 
 export default function PedidoFormModal({ order, inicial, onClose, onSaved }) {
@@ -65,13 +65,10 @@ export default function PedidoFormModal({ order, inicial, onClose, onSaved }) {
       return avisar('Solo caja o el administrador pueden cancelar pedidos.', 'error')
     }
     const entregaConSaldo = form.status === 'Entregado' && order?.status !== 'Entregado' && balance > 0
-    if (entregaConSaldo && !puedeCobrar) {
-      return avisar(`Este pedido tiene saldo pendiente de ${pesos(balance)}. El cliente debe pagar en caja antes de entregarlo.`, 'error')
+    // Nadie entrega un pedido con saldo, ni caja ni admin (la base también lo exige).
+    if (entregaConSaldo) {
+      return avisar(`Este pedido tiene saldo pendiente de ${pesos(balance)}. Registra el pago completo en caja antes de entregarlo.`, 'error')
     }
-    if (order && entregaConSaldo && !(await confirmar(
-      `Este pedido todavía debe ${pesos(balance)}.\n¿Guardarlo como Entregado de todas formas?`,
-      { titulo: 'Entregar con saldo pendiente', aceptar: 'Sí, guardar' }
-    ))) return
     setSaving(true)
 
     const payload = {

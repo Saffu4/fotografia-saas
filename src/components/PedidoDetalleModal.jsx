@@ -55,13 +55,10 @@ export default function PedidoDetalleModal({ orderId, onClose, onChanged, tabIni
     if (nuevo === 'Cancelado' && !puedeCobrar) {
       return avisar('Solo caja o el administrador pueden cancelar pedidos.', 'error')
     }
-    if (nuevo === 'Entregado' && Number(order.balance) > 0 && !puedeCobrar) {
-      return avisar(`Este pedido tiene saldo pendiente de ${pesos(order.balance)}. El cliente debe pagar en caja antes de entregarlo.`, 'error')
+    // Nadie entrega un pedido con saldo, ni caja ni admin (la base también lo exige).
+    if (nuevo === 'Entregado' && Number(order.balance) > 0) {
+      return avisar(`Este pedido tiene saldo pendiente de ${pesos(order.balance)}. Registra el pago completo en caja antes de entregarlo.`, 'error')
     }
-    if (nuevo === 'Entregado' && Number(order.balance) > 0 && !(await confirmar(
-      `Este pedido todavía debe ${pesos(order.balance)}.\n¿Marcarlo como Entregado de todas formas?`,
-      { titulo: 'Entregar con saldo pendiente', aceptar: 'Sí, entregar' }
-    ))) return
     setStatus(nuevo)
     setEstadoGuardado(false)
     const { error } = await supabase.from('orders').update({ status: nuevo }).eq('id', orderId)
