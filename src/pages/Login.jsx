@@ -1,7 +1,6 @@
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { supabase } from '../lib/supabaseClient'
-import { avisar } from '../components/Avisos'
 
 const EMPRESA = import.meta.env.VITE_COMPANY_NAME || 'Panel de Administración'
 
@@ -29,19 +28,6 @@ export default function Login() {
     } finally {
       setLoading(false)
     }
-  }
-
-  async function olvide() {
-    if (!email.trim()) {
-      setError('Escribe tu correo arriba y vuelve a tocar "Olvidé mi contraseña".')
-      return
-    }
-    const { error } = await supabase.auth.resetPasswordForEmail(email.trim(), {
-      redirectTo: `${window.location.origin}/restablecer`,
-    })
-    if (error) return setError('No se pudo enviar el correo. Intenta en unos minutos.')
-    setError('')
-    avisar('Te enviamos un correo para crear una contraseña nueva.')
   }
 
   const campo = 'w-full px-3 py-2 rounded-lg bg-panel-bg border border-panel-border outline-none focus:border-panel-orange'
@@ -84,9 +70,9 @@ export default function Login() {
             {verClave ? 'Ocultar' : 'Ver'}
           </button>
         </div>
-        <button type="button" onClick={olvide} className="mb-6 text-xs text-panel-orange hover:underline">
-          Olvidé mi contraseña
-        </button>
+        {/* Las cuentas y las contraseñas las maneja el administrador en Supabase:
+            aquí no se crean cuentas ni se recuperan claves. */}
+        <p className="mb-6 text-xs text-slate-500">¿Olvidaste tu contraseña? Pídesela al administrador.</p>
 
         <button
           disabled={loading}
