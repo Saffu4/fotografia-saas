@@ -18,7 +18,7 @@ const MARGEN_MS = 2 * 60000
 
 // Se guarda fuera del componente para no perder la cola al cambiar de página.
 // Si entra otra cuenta en el mismo navegador, se reinicia.
-const estado = { userId: null, desde: null, cola: [], vistos: new Set(), oyentes: new Set() }
+const estado = { userId: null, desde: null, desdeEnvio: null, cola: [], vistos: new Set(), oyentes: new Set() }
 const avisarCambio = () => estado.oyentes.forEach((f) => f([...estado.cola]))
 
 function sonar() {
@@ -42,6 +42,7 @@ async function revisar(miId) {
   if (estado.userId !== miId) {
     estado.userId = miId
     estado.desde = null
+    estado.desdeEnvio = null
     estado.cola = []
     estado.vistos = new Set()
     avisarCambio()
@@ -54,8 +55,12 @@ async function revisar(miId) {
     const { data: recientes } = await supabase.from('orders').select('id').gte('created_at', restar(desde, MARGEN_MS))
     ;(recientes ?? []).forEach((p) => estado.vistos.add(p.id))
     estado.desde = desde
+    // Pedidos que un empleado manda a caja: se avisan desde ahora en adelante.
+    const { data: env } = await supabase.from('orders').select('enviado_a_caja').not('enviado_a_caja', 'is', null).order('enviado_a_caja', { ascending: false }).limit(1)
+    estado.desdeEnvio = env?.[0]?.enviado_a_caja ?? desde
     return
   }
+  await revisarEnvios()
   const { data, error } = await supabase
     .from('orders')
     .select('id, order_number, work_type, total, balance, created_at, user_id, clients(name)')
@@ -70,6 +75,28 @@ async function revisar(miId) {
   const deOtros = nuevos.filter((p) => p.user_id !== miId)
   if (!deOtros.length) return
   estado.cola.push(...deOtros)
+  avisarCambio()
+  sonar()
+}
+
+// "Enviar a caja" desde Entregas o desde el detalle del pedido.
+async function revisarEnvios() {
+  if (!estado.desdeEnvio) return
+  const { data, error } = await supabase
+    .from('orders')
+    .select('id, order_number, work_type, total, balance, enviado_a_caja, clients(name)')
+    .gt('enviado_a_caja', estado.desdeEnvio)
+    .order('enviado_a_caja', { ascending: true })
+    .limit(20)
+  if (error || !data?.length) return // sin la columna (paso 8 sin correr) no hace nada
+  estado.desdeEnvio = data[data.length - 1].enviado_a_caja
+  const nuevos = data.filter((p) => !estado.vistos.has(`envio:${p.id}:${p.enviado_a_caja}`))
+  if (!nuevos.length) return
+  nuevos.forEach((p) => estado.vistos.add(`envio:${p.id}:${p.enviado_a_caja}`))
+  // Si el pedido ya estaba en la cola, se reemplaza por el aviso de envío.
+  const ids = new Set(nuevos.map((p) => p.id))
+  estado.cola = estado.cola.filter((p) => !ids.has(p.id))
+  estado.cola.unshift(...nuevos.map((p) => ({ ...p, enviado: true })))
   avisarCambio()
   sonar()
 }
@@ -98,6 +125,7 @@ export default function AvisoPedidosNuevos() {
     const canal = supabase
       .channel(`pedidos-nuevos-${Math.random().toString(36).slice(2)}`)
       .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'orders' }, () => revisar(id))
+      .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'orders' }, () => revisar(id))
       .subscribe()
     return () => {
       clearInterval(t)
@@ -114,7 +142,9 @@ export default function AvisoPedidosNuevos() {
         <div key={p.id} role="alert" className="rounded-xl border border-panel-orange/60 bg-panel-card shadow-2xl shadow-black/50 p-4">
           <div className="flex items-start justify-between gap-3">
             <div className="min-w-0">
-              <div className="text-xs font-semibold text-panel-orange">🆕 NUEVO PEDIDO #{p.order_number}</div>
+              <div className="text-xs font-semibold text-panel-orange">
+                {p.enviado ? `➡️ CLIENTE PASA A CAJA · #${p.order_number}` : `🆕 NUEVO PEDIDO #${p.order_number}`}
+              </div>
               <div className="font-medium truncate">{p.clients?.name ?? 'Cliente'}</div>
               <div className="text-xs text-slate-400">{p.work_type || 'Sin tipo'}</div>
             </div>
