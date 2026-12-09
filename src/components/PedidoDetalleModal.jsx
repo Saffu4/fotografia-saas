@@ -3,7 +3,7 @@ import { supabase } from '../lib/supabaseClient'
 import Modal from './Modal'
 import CampoDinero from './CampoDinero'
 import { ESTADOS_PEDIDO, categoriaDe, fechaLocalInput } from '../lib/constantes'
-import { recalcularSaldo, eliminarAbono, fechaDePagoISO, diasEntre } from '../lib/pedidos'
+import { recalcularSaldo, eliminarAbono, fechaDePagoISO, diasEntre, enviarACaja } from '../lib/pedidos'
 import { pesos, aPesosNumero, enlaceWhatsApp, telefonoWhatsApp } from '../lib/utilidades'
 import { avisar, confirmar } from './Avisos'
 import { useRol } from '../lib/rol'
@@ -362,6 +362,22 @@ export default function PedidoDetalleModal({ orderId, onClose, onChanged, tabIni
             <div className="mb-4 rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-sm text-amber-200">
               💵 Los abonos se registran en <b>caja</b>.
               {Number(order.balance) > 0 ? ` El cliente debe pagar ${pesos(order.balance)} allá.` : ' Este pedido ya está pagado.'}
+              {Number(order.balance) > 0 && order.status !== 'Cancelado' && (
+                <button
+                  type="button" disabled={saving}
+                  onClick={async () => {
+                    setSaving(true)
+                    const { error } = await enviarACaja(order.id)
+                    setSaving(false)
+                    if (error) return avisar('No se pudo avisar a caja: ' + error.message, 'error')
+                    avisar(`Caja ya recibió el pedido #${order.order_number}. El cliente puede pasar a pagar.`)
+                    onChanged()
+                  }}
+                  className="mt-2 block w-full sm:w-auto px-4 py-2 rounded-lg bg-red-500/15 border border-red-500/40 text-red-200 font-medium hover:bg-red-500/25 disabled:opacity-50"
+                >
+                  ➡️ Enviar a caja
+                </button>
+              )}
             </div>
           ) : (
           <>

@@ -8,6 +8,7 @@ import { limpiarBusqueda, useDebounce, pesos } from '../lib/utilidades'
 import { buscarClientes } from '../lib/datos'
 import { useRol } from '../lib/rol'
 import { avisar, confirmar } from '../components/Avisos'
+import { enviarACaja, haceCuanto } from '../lib/pedidos'
 
 // Caja (caja y admin): pedidos por cobrar, registrar el abono y enviar el
 // recibo por WhatsApp.
@@ -67,7 +68,7 @@ export default function Caja() {
 
     let q = supabase
       .from('orders')
-      .select('id, order_number, date, work_type, total, advance, balance, status, created_at, clients(name, phone)', { count: 'exact' })
+      .select('id, order_number, date, work_type, total, advance, balance, status, created_at, enviado_a_caja, clients(name, phone)', { count: 'exact' })
       .order('created_at', { ascending: false })
       .range((page - 1) * PAGE_SIZE, page * PAGE_SIZE - 1)
     q = FILTROS[filtro].aplicar(q)
@@ -113,6 +114,13 @@ export default function Caja() {
     }, REFRESCO_MS)
     return () => clearInterval(t)
   }, [detalle])
+
+  async function mandarACaja(p) {
+    const { error } = await enviarACaja(p.id)
+    if (error) return avisar('No se pudo avisar a caja: ' + error.message, 'error')
+    avisar(`Caja ya recibió el pedido #${p.order_number}. El cliente puede pasar a pagar.`)
+    setRefreshKey((k) => k + 1)
+  }
 
   async function entregar(p) {
     if (Number(p.balance) > 0) {
@@ -191,7 +199,12 @@ export default function Caja() {
               <li key={p.id} className="rounded-lg border border-panel-border bg-panel-bg p-3 sm:p-4">
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div className="min-w-0">
-                    <div className="text-xs text-slate-400">#{p.order_number} · {p.date}</div>
+                    <div className="text-xs text-slate-400">
+                      #{p.order_number} · {p.date}
+                      {p.enviado_a_caja && debe && !entregado && (
+                        <span className="ml-2 text-amber-300">· enviado a caja {haceCuanto(p.enviado_a_caja)}</span>
+                      )}
+                    </div>
                     <div className="font-medium truncate">{p.clients?.name ?? '—'}</div>
                     <div className="mt-1 flex flex-wrap items-center gap-2 text-xs">
                       {p.work_type && <span className={`px-2 py-0.5 rounded-full border ${categoriaDe(p.work_type).chip}`}>{p.work_type}</span>}
@@ -212,9 +225,9 @@ export default function Caja() {
                     </button>
                   )}
                   {!puedeCobrar && debe && !entregado && (
-                    <span className="flex-1 sm:flex-none px-4 py-2 rounded-lg border border-red-500/40 text-red-300 text-sm text-center">
-                      ➡️ Enviar a caja
-                    </span>
+                    <button onClick={() => mandarACaja(p)} className="flex-1 sm:flex-none px-4 py-2 rounded-lg bg-red-500/15 border border-red-500/40 text-red-200 font-medium hover:bg-red-500/25">
+                      ➡️ {p.enviado_a_caja ? 'Avisar de nuevo a caja' : 'Enviar a caja'}
+                    </button>
                   )}
                   {!entregado && p.status !== 'Cancelado' && (!debe || puedeCobrar) && (
                     <button onClick={() => entregar(p)} className="flex-1 sm:flex-none px-4 py-2 rounded-lg border border-green-500/40 text-green-300 hover:bg-green-500/10">

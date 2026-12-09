@@ -59,3 +59,18 @@ export function diasEntre(a, b) {
   const d = (x) => { const t = new Date(x); return new Date(t.getFullYear(), t.getMonth(), t.getDate()) }
   return Math.round((d(b) - d(a)) / 86400000)
 }
+
+// Empleados y operador avisan a caja que un cliente va a pagar: caja recibe
+// el aviso emergente con ese pedido (migracion_2026-12_paso8_enviar_a_caja.sql).
+export async function enviarACaja(orderId) {
+  return supabase.from('orders').update({ enviado_a_caja: new Date().toISOString() }).eq('id', orderId)
+}
+
+// "hace 5 min", "hace 2 h"
+export function haceCuanto(iso, ahora = new Date()) {
+  const min = Math.max(0, Math.round((ahora - new Date(iso)) / 60000))
+  if (min < 1) return 'hace un momento'
+  if (min < 60) return `hace ${min} min`
+  const h = Math.round(min / 60)
+  return h < 24 ? `hace ${h} h` : new Date(iso).toLocaleDateString('es-CO')
+}
