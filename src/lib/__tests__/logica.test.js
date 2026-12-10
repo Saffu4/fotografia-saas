@@ -120,3 +120,17 @@ describe('fecha del pago (abonos que estaban en papel)', () => {
     expect(diasEntre('2026-12-08T15:00:00Z', '2026-12-08T20:00:00Z')).toBe(0)
   })
 })
+
+import { nombreArchivoRecibo, htmlRecibo } from '../recibo'
+
+describe('recibo en PDF', () => {
+  it('nombre de archivo sin tildes ni símbolos', () => {
+    expect(nombreArchivoRecibo({ order_number: '00044' }, { name: 'Andrés Rojas & Cía.' })).toBe('Recibo 00044 - Andres Rojas Cia.pdf')
+    expect(nombreArchivoRecibo({ order_number: '00045' }, null)).toBe('Recibo 00045.pdf')
+  })
+  it('el recibo escapa el HTML de los datos', () => {
+    const h = htmlRecibo({ order: { order_number: '1', date: '2026-12-10', total: 1, advance: 0, balance: 1, observations: '<b>x</b>' }, client: { name: '<script>' }, payments: [] }, { logoUrl: '/logo.jpg' })
+    expect(h).not.toContain('<script>')
+    expect(h).toContain('&lt;b&gt;x&lt;/b&gt;')
+  })
+})

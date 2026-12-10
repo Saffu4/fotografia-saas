@@ -6,9 +6,9 @@ import { ESTADOS_PEDIDO, categoriaDe, fechaLocalInput } from '../lib/constantes'
 import { recalcularSaldo, eliminarAbono, fechaDePagoISO, diasEntre, enviarACaja } from '../lib/pedidos'
 import { pesos, aPesosNumero, enlaceWhatsApp, telefonoWhatsApp } from '../lib/utilidades'
 import { avisar, confirmar } from './Avisos'
+import { htmlRecibo, generarReciboPdf, nombreArchivoRecibo, descargar } from '../lib/recibo'
 import { useRol } from '../lib/rol'
 // Escapa texto antes de meterlo en el HTML del recibo impreso.
-const esc = (v) => String(v ?? '—').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))
 
 const TABS = ['Detalles Generales', 'Abonos / Pagos', 'Observaciones']
 
@@ -131,83 +131,57 @@ export default function PedidoDetalleModal({ orderId, onClose, onChanged, tabIni
     await loadAll()
   }
 
-  function handlePrint() {
-    // El logo vive en /public/logo.png. Usamos la URL absoluta porque la
-    // ventana de impresión es un documento nuevo y en blanco: una ruta
-    // relativa como "logo.png" no resolvería a nada.
-    const logoUrl = `${window.location.origin}/logo.jpg`
-    const companyName = import.meta.env.VITE_COMPANY_NAME || 'Mi Empresa'
+  // El logo vive en /public. URL absoluta: la ventana de impresión y el PDF
+  // son documentos nuevos y en blanco.
+  const logoUrl = `${window.location.origin}/logo.jpg`
 
+  function handlePrint() {
     const win = window.open('', '_blank')
-    win.document.write(`
-      <html><head><title>Recibo de Pedido #${esc(order.order_number)}</title>
-      <style>
-        @page{size:80mm auto; margin:8mm 5mm}
-        *{box-sizing:border-box}
-        body{font-family:Arial,sans-serif; width:70mm; margin:0 auto; color:#111; font-size:12px; line-height:1.4}
-        .header{text-align:center; padding-bottom:12px; border-bottom:1px dashed #999}
-        .header img{display:block; width:52mm; height:30mm; margin:0 auto 9px; object-fit:contain}
-        .header .company{font-weight:bold; font-size:16px; letter-spacing:.3px}
-        h2{margin:3px 0; font-size:15px; letter-spacing:1.4px}
-        .muted{color:#555; font-size:11px}
-        table{width:100%; border-collapse:collapse; margin-top:12px}
-        tr{display:block; padding:5px 0; border-bottom:1px dotted #ccc}
-        td{display:block; padding:0; vertical-align:top}
-        td.label{color:#666; width:auto; font-size:10px; text-transform:uppercase; letter-spacing:.5px}
-        td:not(.label){font-weight:600; font-size:13px; overflow-wrap:anywhere}
-        .total{display:flex; justify-content:space-between; align-items:end; border-top:2px solid #111; border-bottom:0; margin-top:5px; padding:10px 0 0; font-weight:bold; font-size:14px}
-        .total td{display:block}
-        .total td.label{color:#111; font-size:11px}
-        .total td:not(.label){font-size:16px}
-        .descripcion{margin-top:14px; padding:9px 0; border-top:1px dashed #999; border-bottom:1px dashed #999; white-space:pre-wrap; overflow-wrap:anywhere}
-        .descripcion strong{display:block; margin-bottom:4px; font-size:10px; text-transform:uppercase; letter-spacing:.5px}
-      </style></head><body>
-      <div class="header">
-        <img src="${logoUrl}" onerror="this.style.display='none'" />
-        <div>
-          <div class="company">${esc(companyName)}</div>
-          <h2>RECIBO DE CAJA</h2>
-          <div class="muted">Pedido #${esc(order.order_number)} — ${esc(order.date)}</div>
-        </div>
-      </div>
-      <table>
-        <tr><td class="label">Cliente</td><td>${esc(client?.name)}</td></tr>
-        <tr><td class="label">Teléfono</td><td>${esc(client?.phone)}</td></tr>
-        <tr><td class="label">Tipo de trabajo</td><td>${esc(order.work_type)}</td></tr>
-        <tr><td class="label">Responsable</td><td>${esc(order.responsible)}</td></tr>
-        <tr><td class="label">Total</td><td>$${Number(order.total).toLocaleString('es-CO')}</td></tr>
-        <tr><td class="label">Abonado</td><td>$${Number(order.advance).toLocaleString('es-CO')}</td></tr>
-        ${payments.map((p) => `<tr><td class="label">Abono ${esc(new Date(p.payment_date).toLocaleDateString('es-CO'))}</td><td>$${Number(p.amount).toLocaleString('es-CO')}</td></tr>`).join('')}
-        <tr class="total"><td class="label">Saldo Pendiente</td><td>$${Number(order.balance).toLocaleString('es-CO')}</td></tr>
-      </table>
-      ${order.observations ? `
-        <div class="descripcion">
-          <strong>Descripción del trabajo:</strong><br/>
-          ${esc(order.observations)}
-        </div>
-      ` : ''}
-      </body></html>
-    `)
+    win.document.write(htmlRecibo({ order, client, payments }, { logoUrl }))
     win.document.close()
     win.onload = () => win.print()
   }
 
+  // Recibo en PDF por WhatsApp (computador): descarga el PDF y abre el chat
+  // del cliente con un mensaje corto; caja arrastra el PDF al chat.
+  // En celular, si el navegador lo permite, se comparte el PDF directo.
+  const [generandoPdf, setGenerandoPdf] = useState(false)
+  async function enviarReciboPdf() {
+    if (generandoPdf) return
+    const mensaje = `Hola ${client?.name?.split(' ')[0] ?? ''}, te enviamos el recibo de tu pedido #${order.order_number} de ${empresa}. ` +
+      (Number(order.balance) > 0 ? `Saldo pendiente: ${pesos(order.balance)}.` : 'Tu pedido está pagado. ¡Gracias!')
+    const esCelular = window.matchMedia?.('(pointer: coarse)').matches
+    // La ventana del chat se abre ya (en el clic) para que el navegador no la bloquee.
+    const chat = esCelular ? null : window.open('', '_blank')
+    setGenerandoPdf(true)
+    try {
+      const blob = await generarReciboPdf({ order, client, payments }, { logoUrl })
+      const nombre = nombreArchivoRecibo(order, client)
+      const archivo = new File([blob], nombre, { type: 'application/pdf' })
+      if (esCelular && navigator.canShare?.({ files: [archivo] })) {
+        try {
+          await navigator.share({ files: [archivo], text: mensaje })
+          return
+        } catch (e) {
+          if (e?.name === 'AbortError') return // cerró el menú de compartir
+        }
+      }
+      descargar(blob, nombre)
+      const url = enlaceWhatsApp(client?.phone, mensaje)
+      if (chat) chat.location.href = url
+      else window.open(url, '_blank')
+      avisar(`Recibo descargado: "${nombre}". Arrástralo al chat de WhatsApp que se abrió.`)
+    } catch (e) {
+      chat?.close()
+      avisar('No se pudo crear el PDF: ' + (e?.message ?? e), 'error')
+    } finally {
+      setGenerandoPdf(false)
+    }
+  }
+
   const empresa = import.meta.env.VITE_COMPANY_NAME || 'el estudio'
 
-  function textoRecibo() {
-    const lineas = [
-      `*${empresa}* — Pedido #${order.order_number}`,
-      `Cliente: ${client?.name ?? ''}`,
-      order.work_type && `Trabajo: ${order.work_type}`,
-      `Estado: ${order.status}`,
-      '',
-      `Total: ${pesos(order.total)}`,
-      ...payments.slice().reverse().map((p) => `Abono ${new Date(p.payment_date).toLocaleDateString('es-CO')}: ${pesos(p.amount)}`),
-      `*Saldo pendiente: ${pesos(order.balance)}*`,
-      order.photos_url && `\nTus fotos: ${order.photos_url}`,
-    ]
-    return lineas.filter((l) => l !== undefined && l !== null && l !== false).join('\n')
-  }
+
 
   // Enlace de las fotos (columna photos_url; requiere migracion_2026-11_fotos.sql)
   const [enlace, setEnlace] = useState('')
@@ -239,12 +213,13 @@ export default function PedidoDetalleModal({ orderId, onClose, onChanged, tabIni
   return (
     <Modal title={`Detalles del Pedido #${order.order_number} — ${client?.name ?? ''}`} onClose={onClose} wide>
       <div className="flex justify-end gap-2 -mt-2 mb-3">
-        <a
-          href={enlaceWhatsApp(client?.phone, textoRecibo())} target="_blank" rel="noreferrer"
-          className="text-sm px-3 py-1.5 rounded-lg bg-green-600 hover:bg-green-500 text-white"
+        <button
+          type="button" onClick={enviarReciboPdf} disabled={generandoPdf}
+          title="Descarga el recibo en PDF y abre el chat de WhatsApp del cliente"
+          className="text-sm px-3 py-1.5 rounded-lg bg-green-600 hover:bg-green-500 text-white disabled:opacity-60"
         >
-          {telefonoWhatsApp(client?.phone) ? 'Enviar recibo por WhatsApp' : 'Recibo por WhatsApp'}
-        </a>
+          {generandoPdf ? 'Creando PDF…' : '📄 Enviar recibo PDF'}
+        </button>
         <button onClick={handlePrint} className="text-sm px-3 py-1.5 rounded-lg border border-panel-border text-slate-300 hover:bg-white/5">
           🖨️ Imprimir
         </button>
@@ -343,12 +318,12 @@ export default function PedidoDetalleModal({ orderId, onClose, onChanged, tabIni
                 ✓ Abono de {pesos(ultimoAbono)} registrado · Saldo {Number(order.balance) > 0 ? pesos(order.balance) : 'pagado'}
               </div>
               <div className="mt-2 flex flex-wrap gap-2">
-                <a
-                  href={enlaceWhatsApp(client?.phone, textoRecibo())} target="_blank" rel="noreferrer"
-                  className="px-3 py-2 rounded-lg bg-green-600 hover:bg-green-500 text-white font-medium"
+                <button
+                  type="button" onClick={enviarReciboPdf} disabled={generandoPdf}
+                  className="px-3 py-2 rounded-lg bg-green-600 hover:bg-green-500 text-white font-medium disabled:opacity-60"
                 >
-                  📲 Enviar recibo por WhatsApp
-                </a>
+                  {generandoPdf ? 'Creando PDF…' : '📄 Enviar recibo PDF por WhatsApp'}
+                </button>
                 <button type="button" onClick={handlePrint} className="px-3 py-2 rounded-lg border border-panel-border text-slate-300 hover:bg-white/5">
                   🖨️ Imprimir recibo
                 </button>
