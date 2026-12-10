@@ -6,6 +6,16 @@ const plata = (n) => '$' + Number(n || 0).toLocaleString('es-CO')
 
 export const EMPRESA = import.meta.env.VITE_COMPANY_NAME || 'Mi Empresa'
 
+// Abonos sin repetir: con un pago, solo esa línea; con varios, cada uno y
+// luego el total abonado; sin pagos, "Abonado $0".
+function filasAbonos(order, payments) {
+  const lista = (payments ?? []).slice().sort((a, b) => new Date(a.payment_date) - new Date(b.payment_date))
+  const fila = (label, valor) => `<tr><td class="label">${label}</td><td>${plata(valor)}</td></tr>`
+  if (lista.length === 0) return fila('Abonado', order.advance)
+  const abonos = lista.map((p) => fila(`Abono ${esc(new Date(p.payment_date).toLocaleDateString('es-CO'))}`, p.amount)).join('')
+  return lista.length === 1 ? abonos : abonos + fila('Total abonado', order.advance)
+}
+
 // Documento HTML completo del recibo (80 mm de ancho).
 export function htmlRecibo({ order, client, payments }, { logoUrl, paraPdf = false } = {}) {
   return `
@@ -45,8 +55,7 @@ export function htmlRecibo({ order, client, payments }, { logoUrl, paraPdf = fal
     <tr><td class="label">Tipo de trabajo</td><td>${esc(order.work_type)}</td></tr>
     <tr><td class="label">Responsable</td><td>${esc(order.responsible)}</td></tr>
     <tr><td class="label">Total</td><td>${plata(order.total)}</td></tr>
-    <tr><td class="label">Abonado</td><td>${plata(order.advance)}</td></tr>
-    ${(payments ?? []).map((p) => `<tr><td class="label">Abono ${esc(new Date(p.payment_date).toLocaleDateString('es-CO'))}</td><td>${plata(p.amount)}</td></tr>`).join('')}
+    ${filasAbonos(order, payments)}
     <tr class="total"><td class="label">Saldo Pendiente</td><td>${plata(order.balance)}</td></tr>
   </table>
   ${order.observations ? `<div class="descripcion"><strong>Descripción del trabajo:</strong>${esc(String(order.observations).trim())}</div>` : ''}

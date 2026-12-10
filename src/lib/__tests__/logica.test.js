@@ -134,3 +134,23 @@ describe('recibo en PDF', () => {
     expect(h).toContain('&lt;b&gt;x&lt;/b&gt;')
   })
 })
+
+describe('abonos en el recibo sin repetir', () => {
+  const order = { order_number: '1', date: '2026-12-10', total: 85000, advance: 40000, balance: 45000 }
+  const cuenta = (h, txt) => h.split(txt).length - 1
+  it('un pago: una sola línea, sin "Abonado"', () => {
+    const h = htmlRecibo({ order, client: {}, payments: [{ payment_date: '2026-12-10T17:00:00Z', amount: 40000 }] }, {})
+    expect(cuenta(h, '$40.000')).toBe(1)
+    expect(h).not.toContain('>Abonado<')
+    expect(h).not.toContain('Total abonado')
+  })
+  it('varios pagos: cada uno y el total abonado', () => {
+    const h = htmlRecibo({ order: { ...order, advance: 60000 }, client: {}, payments: [{ payment_date: '2026-12-01T17:00:00Z', amount: 20000 }, { payment_date: '2026-12-10T17:00:00Z', amount: 40000 }] }, {})
+    expect(h).toContain('Total abonado')
+    expect(h.indexOf('$20.000')).toBeLessThan(h.indexOf('$40.000'))
+  })
+  it('sin pagos: Abonado $0', () => {
+    const h = htmlRecibo({ order: { ...order, advance: 0, balance: 85000 }, client: {}, payments: [] }, {})
+    expect(h).toContain('>Abonado<')
+  })
+})
