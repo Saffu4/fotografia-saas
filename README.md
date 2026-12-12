@@ -160,5 +160,7 @@ duplicar datos):
     entradas con costo, descuento al crear pedidos, avisos de existencias bajas).
 13. `supabase/migracion_2026-12_paso11_descuentos.sql` — tipos de cliente y
     descuentos (valor normal, descuento con motivo y total calculado).
+14. `supabase/migracion_2026-12_paso12_medio_pago.sql` — medio de pago de cada
+    abono (efectivo / transferencia y por dónde).
 
 Para una base nueva: `schema.sql` y después todas las migraciones en orden.

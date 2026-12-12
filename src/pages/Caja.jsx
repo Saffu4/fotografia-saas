@@ -9,6 +9,7 @@ import { buscarClientes } from '../lib/datos'
 import { useRol } from '../lib/rol'
 import { avisar, confirmar } from '../components/Avisos'
 import { enviarACaja, haceCuanto } from '../lib/pedidos'
+import { medioActivo, sumarPorMedio, MEDIOS } from '../lib/pagos'
 
 // Caja (caja y admin): pedidos por cobrar, registrar el abono y enviar el
 // recibo por WhatsApp.
@@ -81,7 +82,9 @@ export default function Caja() {
     const consultas = [q]
     if (puedeCobrar) {
       const hoy0 = inicioDeHoy()
-      consultas.push(supabase.from('payments').select('amount, payment_date, created_at').or(`payment_date.gte.${hoy0},created_at.gte.${hoy0}`))
+      // Con el paso 12 también se trae el medio (efectivo / transferencia).
+      const columnas = (await medioActivo()) ? 'amount, payment_date, created_at, medio, medio_detalle' : 'amount, payment_date, created_at'
+      consultas.push(supabase.from('payments').select(columnas).or(`payment_date.gte.${hoy0},created_at.gte.${hoy0}`))
     }
     const [{ data, error, count }, pagosHoy] = await Promise.all(consultas)
     if (!vigente.ok) return
@@ -96,7 +99,10 @@ export default function Caja() {
       const deHoy = pagosHoy.data.filter((p) => new Date(p.payment_date) >= new Date(hoy0))
       const atrasados = pagosHoy.data.filter((p) => !deHoy.includes(p))
       const sumar = (l) => l.reduce((s, p) => s + Number(p.amount || 0), 0)
-      setHoy({ suma: sumar(deHoy), cantidad: deHoy.length, atrasados: sumar(atrasados), cantAtrasados: atrasados.length })
+      setHoy({
+        suma: sumar(deHoy), cantidad: deHoy.length, atrasados: sumar(atrasados), cantAtrasados: atrasados.length,
+        porMedio: 'medio' in (pagosHoy.data[0] ?? {}) ? sumarPorMedio(deHoy) : null,
+      })
     }
     setLoading(false)
   }
@@ -145,6 +151,20 @@ export default function Caja() {
           <span className="text-right">
             <b className="text-lg text-green-400">{pesos(hoy.suma)}</b>
             <span className="ml-2 text-xs text-slate-500">{hoy.cantidad} {hoy.cantidad === 1 ? 'abono' : 'abonos'}</span>
+            {hoy.porMedio && (
+              <span className="mt-1 flex flex-wrap justify-end gap-x-3 gap-y-0.5 text-xs">
+                <span className="text-slate-300">{MEDIOS.efectivo.icono} Efectivo <b>{pesos(hoy.porMedio.efectivo)}</b></span>
+                <span className="text-slate-300" title={Object.entries(hoy.porMedio.porCuenta).map(([k, v]) => `${k}: ${pesos(v)}`).join(' · ')}>
+                  {MEDIOS.transferencia.icono} Transferencia <b>{pesos(hoy.porMedio.transferencia)}</b>
+                </span>
+                {hoy.porMedio.sinMedio > 0 && <span className="text-amber-300">Sin marcar {pesos(hoy.porMedio.sinMedio)}</span>}
+              </span>
+            )}
+            {hoy.porMedio && Object.keys(hoy.porMedio.porCuenta).length > 0 && (
+              <span className="block text-[11px] text-slate-500">
+                {Object.entries(hoy.porMedio.porCuenta).map(([k, v]) => `${k} ${pesos(v)}`).join(' · ')}
+              </span>
+            )}
             {hoy.cantAtrasados > 0 && (
               <span className="block text-xs text-amber-300">
                 + {pesos(hoy.atrasados)} digitados hoy con fecha anterior ({hoy.cantAtrasados}), no cuentan en la caja de hoy

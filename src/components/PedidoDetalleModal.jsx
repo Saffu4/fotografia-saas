@@ -13,6 +13,8 @@ import { usoDePedido, devolverUso, textoUso, mensajeInventario } from '../lib/in
 import { useTiposCliente, valorNormal, tieneDescuento, formatoPct } from '../lib/descuentos'
 import DescuentoPedido from './DescuentoPedido'
 import TipoClienteBadge from './TipoClienteBadge'
+import MedioPago from './MedioPago'
+import { medioActivo, datosMedio, textoMedio, MEDIOS } from '../lib/pagos'
 // Escapa texto antes de meterlo en el HTML del recibo impreso.
 
 const TABS = ['Detalles Generales', 'Abonos / Pagos', 'Observaciones']
@@ -31,6 +33,10 @@ export default function PedidoDetalleModal({ orderId, onClose, onChanged, tabIni
   // Fecha real del pago: hoy por defecto; una pasada para abonos que estaban en papel.
   const [fechaPago, setFechaPago] = useState(() => fechaLocalInput(new Date()))
   const [editandoFecha, setEditandoFecha] = useState(null) // { id, valor }
+  // Medio de pago del abono (paso 12). Sin la migración no se pide.
+  const [hayMedio, setHayMedio] = useState(false)
+  const [medio, setMedio] = useState({ medio: '', detalle: '' })
+  useEffect(() => { medioActivo().then(setHayMedio) }, [])
   const [newNote, setNewNote] = useState('')
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
@@ -99,16 +105,20 @@ export default function PedidoDetalleModal({ orderId, onClose, onChanged, tabIni
     if (!amount || amount <= 0 || saving) return
     const fecha = fechaDePagoISO(fechaPago)
     if (fecha === undefined) return avisar('La fecha del pago no puede ser futura.', 'error')
+    const conMedio = hayMedio ? datosMedio(medio) : { datos: {} }
+    if (conMedio.error) return avisar(conMedio.error, 'error')
     const saldo = Number(order.balance || 0)
     if (amount > saldo && !(await confirmar(`El abono (${pesos(amount)}) es mayor que el saldo pendiente (${pesos(saldo)}).\n¿Registrarlo de todas formas?`, { titulo: 'Abono mayor que el saldo', aceptar: 'Registrar' }))) return
     setSaving(true)
-    const { error } = await supabase.from('payments').insert({ order_id: orderId, amount, ...(fecha ? { payment_date: fecha } : {}) })
+    const { error } = await supabase.from('payments').insert({ order_id: orderId, amount, ...conMedio.datos, ...(fecha ? { payment_date: fecha } : {}) })
     if (error) { setSaving(false); return avisar('Error: ' + error.message, 'error') }
     const { error: errSaldo } = await recalcularSaldo(orderId)
     if (errSaldo) avisar('El abono se guardó, pero no se pudo actualizar el saldo: ' + errSaldo.message, 'error')
     setNewPayment('')
+    setMedio({ medio: '', detalle: '' })
     setFechaPago(fechaLocalInput(new Date()))
-    avisar(fecha ? `Abono de ${pesos(amount)} registrado con fecha ${new Date(fecha).toLocaleDateString('es-CO')}` : `Abono de ${pesos(amount)} registrado`)
+    const comoPago = conMedio.datos.medio ? ` en ${textoMedio(conMedio.datos).toLowerCase()}` : ''
+    avisar(fecha ? `Abono de ${pesos(amount)}${comoPago} registrado con fecha ${new Date(fecha).toLocaleDateString('es-CO')}` : `Abono de ${pesos(amount)}${comoPago} registrado`)
     setUltimoAbono(amount)
     await loadAll()
     setSaving(false)
@@ -125,6 +135,18 @@ export default function PedidoDetalleModal({ orderId, onClose, onChanged, tabIni
     if (error) return avisar('Error: ' + error.message, 'error')
     setEditandoFecha(null)
     avisar('Fecha del abono corregida')
+    await loadAll()
+    onChanged()
+  }
+
+  // Corregir el medio de un abono ya registrado (o marcarlo en los viejos).
+  async function cambiarMedio(p, nuevo) {
+    if (!nuevo || nuevo === p.medio) return
+    setSaving(true)
+    const { error } = await supabase.from('payments').update({ medio: nuevo }).eq('id', p.id)
+    setSaving(false)
+    if (error) return avisar('Error: ' + error.message, 'error')
+    avisar(`Abono marcado como ${MEDIOS[nuevo].nombre.toLowerCase()}`)
     await loadAll()
     onChanged()
   }
@@ -414,6 +436,11 @@ export default function PedidoDetalleModal({ orderId, onClose, onChanged, tabIni
                 className="px-2 py-2 rounded-lg bg-panel-bg border border-panel-border text-sm text-slate-200"
               />
             </label>
+            {hayMedio && (
+              <div className="w-full">
+                <MedioPago valor={medio} onChange={setMedio} />
+              </div>
+            )}
             <button disabled={saving} className="self-start px-4 py-2 rounded-lg bg-panel-orange font-medium hover:bg-orange-600 disabled:opacity-50">Registrar</button>
           </form>
           {fechaPago !== fechaLocalInput(new Date()) && (
@@ -464,6 +491,17 @@ export default function PedidoDetalleModal({ orderId, onClose, onChanged, tabIni
                     )}
                   </span>
                 )}
+                {hayMedio && (puedeCobrar ? (
+                  <select
+                    value={p.medio ?? ''} disabled={saving}
+                    onChange={(e) => cambiarMedio(p, e.target.value)}
+                    aria-label="Medio de pago del abono" title={textoMedio(p) || 'Sin medio registrado'}
+                    className={`px-1.5 py-1 rounded-md bg-panel-bg border text-xs ${p.medio ? 'border-panel-border text-slate-300' : 'border-amber-500/50 text-amber-300'}`}
+                  >
+                    <option value="" disabled>Sin medio</option>
+                    {Object.entries(MEDIOS).map(([k, m]) => <option key={k} value={k}>{m.icono} {k === p.medio ? textoMedio(p) : m.nombre}</option>)}
+                  </select>
+                ) : p.medio ? <span className="text-xs text-slate-400">{MEDIOS[p.medio]?.icono} {textoMedio(p)}</span> : null)}
                 <span className="font-medium">{pesos(p.amount)}</span>
                 {puedeCobrar && <button
                   type="button" disabled={saving} onClick={() => handleDeletePayment(p)}
