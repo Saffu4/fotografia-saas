@@ -9,6 +9,8 @@ import { recalcularSaldo, siguienteNumeroPedido } from '../lib/pedidos'
 import { aPesosNumero, pesos } from '../lib/utilidades'
 import { avisar, confirmar } from './Avisos'
 import { useRol } from '../lib/rol'
+import { useTiposCliente, descuentoSugerido, motivoDeTipo, validarDescuento, valorNormal, formatoPct, tieneDescuento } from '../lib/descuentos'
+import TipoClienteBadge from './TipoClienteBadge'
 
 export default function PedidoFormModal({ order, inicial, onClose, onSaved }) {
   const { user } = useAuth()
@@ -16,12 +18,18 @@ export default function PedidoFormModal({ order, inicial, onClose, onSaved }) {
   // no se cambia después de crear el pedido (la base de datos también lo exige).
   const { puedeCobrar } = useRol()
   const [saving, setSaving] = useState(false)
+  // Descuentos (paso 11): solo caja y el administrador los aplican.
+  const tiposCliente = useTiposCliente()
+  const conDescuento = tiposCliente.activo && puedeCobrar
+  const [tipoClienteId, setTipoClienteId] = useState(null)
   const [form, setForm] = useState({
     order_number: '',
     client_id: '',
     date: fechaLocalInput(new Date()),
     work_type: '',
     total: '',
+    descuento: '',
+    descuento_motivo: '',
     advance: '',
     responsible: '',
     status: 'Pendiente',
@@ -36,7 +44,9 @@ export default function PedidoFormModal({ order, inicial, onClose, onSaved }) {
         client_id: order.client_id ?? '',
         date: order.date,
         work_type: nombreCanonico(order.work_type),
-        total: order.total ?? 0,
+        total: valorNormal(order),
+        descuento: Number(order.descuento || 0) || '',
+        descuento_motivo: order.descuento_motivo ?? '',
         advance: order.advance ?? 0,
         responsible: nombreResponsable(order.responsible),
         status: order.status ?? 'Pendiente',
@@ -47,9 +57,23 @@ export default function PedidoFormModal({ order, inicial, onClose, onSaved }) {
     }
   }, [order])
 
+  // Tipo del cliente elegido (Mayorista, Colegio…) para sugerir su descuento.
+  useEffect(() => {
+    if (!tiposCliente.activo || !form.client_id) return setTipoClienteId(null)
+    let vigente = true
+    supabase.from('clients').select('tipo_cliente_id').eq('id', form.client_id).single()
+      .then(({ data }) => vigente && setTipoClienteId(data?.tipo_cliente_id ?? null))
+    return () => { vigente = false }
+  }, [form.client_id, tiposCliente.activo])
+  const tipoCliente = tiposCliente.tipoDe(tipoClienteId)
+  const descuento = conDescuento ? aPesosNumero(form.descuento) : 0
+  const sugerido = tipoCliente ? descuentoSugerido(aPesosNumero(form.total), tipoCliente.descuento_pct) : 0
+
   // Al editar, el abonado sale de la tabla de pagos (no se edita aquí).
   const abonado = order ? Number(order.advance || 0) : aPesosNumero(form.advance)
-  const balance = Math.max(0, aPesosNumero(form.total) - abonado)
+  // Quien no cobra no cambia el total al editar: se muestra el que tiene el pedido.
+  const aPagar = order && !puedeCobrar ? Number(order.total || 0) : Math.max(0, aPesosNumero(form.total) - descuento)
+  const balance = Math.max(0, aPagar - abonado)
 
   async function handleSubmit(e) {
     e.preventDefault()
@@ -58,7 +82,11 @@ export default function PedidoFormModal({ order, inicial, onClose, onSaved }) {
     if (!order && aPesosNumero(form.total) <= 0) {
       return avisar('Escribe el total del pedido (mayor que $0).', 'error')
     }
-    if (!order && abonoInicial > aPesosNumero(form.total)) {
+    if (conDescuento) {
+      const errDesc = validarDescuento({ subtotal: aPesosNumero(form.total), descuento, motivo: form.descuento_motivo, abonado: order ? abonado : 0 })
+      if (errDesc) return avisar(errDesc, 'error')
+    }
+    if (!order && abonoInicial > aPagar) {
       return avisar('El abono inicial no puede ser mayor que el total.', 'error')
     }
     if (!puedeCobrar && form.status === 'Cancelado' && (order?.status ?? '') !== 'Cancelado') {
@@ -83,6 +111,14 @@ export default function PedidoFormModal({ order, inicial, onClose, onSaved }) {
       responsible: form.responsible,
       status: form.status,
       observations: form.observations,
+    }
+    // Con descuentos activos, caja envía el valor normal y el descuento; la
+    // base calcula el total (valor normal − descuento).
+    if (conDescuento) {
+      payload.subtotal = aPesosNumero(form.total)
+      payload.descuento = descuento
+      payload.descuento_motivo = descuento > 0 ? form.descuento_motivo.trim() : null
+      payload.total = aPagar
     }
     // Quien no cobra no envía el total al editar (la base no le deja cambiarlo).
     if (order && !puedeCobrar) delete payload.total
@@ -149,6 +185,12 @@ export default function PedidoFormModal({ order, inicial, onClose, onSaved }) {
         <div className="col-span-full">
           <label className="block text-sm mb-1 text-slate-300">Cliente *</label>
           <ClientePicker required value={form.client_id} onChange={(id) => setForm((f) => ({ ...f, client_id: id }))} />
+          {tipoCliente && (
+            <div className="mt-1.5 text-xs text-slate-400">
+              <TipoClienteBadge tipo={tipoCliente} />
+              {!conDescuento && Number(tipoCliente.descuento_pct) > 0 && <span className="ml-2">Escribe el valor normal: caja aplica el descuento al cobrar.</span>}
+            </div>
+          )}
         </div>
 
         <div>
@@ -174,10 +216,10 @@ export default function PedidoFormModal({ order, inicial, onClose, onSaved }) {
         </div>
 
         <div>
-          <label className="block text-sm mb-1 text-slate-300">Total *</label>
+          <label className="block text-sm mb-1 text-slate-300">{conDescuento ? 'Valor normal *' : 'Total *'}</label>
           {order && !puedeCobrar ? (
             <>
-              <div className="px-3 py-2 text-slate-200">{pesos(form.total)}</div>
+              <div className="px-3 py-2 text-slate-200">{pesos(order.total)}{tieneDescuento(order) && <span className="ml-2 text-xs text-violet-300">(con descuento de {pesos(order.descuento)})</span>}</div>
               <p className="text-xs text-slate-500">Solo caja o el administrador cambian el total.</p>
             </>
           ) : (
@@ -206,6 +248,40 @@ export default function PedidoFormModal({ order, inicial, onClose, onSaved }) {
             />
           )}
         </div>
+
+        {conDescuento && (
+          <div className="col-span-full rounded-lg border border-violet-500/30 bg-violet-500/5 p-3 space-y-2">
+            <div className="flex flex-wrap items-center gap-2 text-sm">
+              <span className="text-violet-200">🏷️ Descuento</span>
+              <div className="w-36">
+                <CampoDinero
+                  value={form.descuento}
+                  onChange={(v) => setForm((f) => ({ ...f, descuento: v }))}
+                  className="py-1.5 rounded-lg bg-panel-bg border border-panel-border outline-none focus:border-violet-400"
+                />
+              </div>
+              {sugerido > 0 && descuento !== sugerido && (
+                <button
+                  type="button"
+                  onClick={() => setForm((f) => ({ ...f, descuento: sugerido, descuento_motivo: f.descuento_motivo.trim() ? f.descuento_motivo : motivoDeTipo(tipoCliente) }))}
+                  className="px-2.5 py-1 rounded-md bg-violet-600/30 text-violet-100 text-xs hover:bg-violet-600/40"
+                >
+                  Aplicar {formatoPct(tipoCliente.descuento_pct)} de {tipoCliente.nombre} ({pesos(sugerido)})
+                </button>
+              )}
+              {descuento > 0 && <span className="text-slate-300">Total a pagar: <b>{pesos(aPagar)}</b></span>}
+            </div>
+            {descuento > 0 && (
+              <input
+                maxLength={120} required
+                placeholder="Motivo del descuento (ej. Mayorista 10%, convenio colegio…)"
+                value={form.descuento_motivo}
+                onChange={(e) => setForm({ ...form, descuento_motivo: e.target.value })}
+                className="w-full px-3 py-1.5 rounded-lg bg-panel-bg border border-panel-border text-sm outline-none focus:border-violet-400"
+              />
+            )}
+          </div>
+        )}
 
         <div className="col-span-full flex items-center justify-between rounded-lg bg-panel-bg/60 border border-panel-border px-4 py-3 text-sm">
           <span className="text-slate-400">Saldo pendiente</span>
