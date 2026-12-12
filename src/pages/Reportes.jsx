@@ -4,6 +4,7 @@ import { traerTodo } from '../lib/datos'
 import { categoriaDe } from '../lib/constantes'
 import { pesos, aCSV, descargar, enlaceWhatsApp } from '../lib/utilidades'
 import { avisar } from '../components/Avisos'
+import ReporteDescuentos from '../components/ReporteDescuentos'
 
 const MESES = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic']
 const TABLAS_RESPALDO = [
@@ -233,6 +234,8 @@ export default function Reportes() {
               ))}
             </ul>
           </section>
+
+          <ReporteDescuentos className={tarjeta} />
 
           {/* Respaldo */}
           <section className={tarjeta}>

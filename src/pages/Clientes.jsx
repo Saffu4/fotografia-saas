@@ -7,8 +7,11 @@ import ClienteHistorialModal from '../components/ClienteHistorialModal'
 import { limpiarBusqueda, useDebounce } from '../lib/utilidades'
 import { buscarClientes } from '../lib/datos'
 import { avisar, confirmar } from '../components/Avisos'
+import { useRol } from '../lib/rol'
+import { useTiposCliente } from '../lib/descuentos'
+import TipoClienteBadge from '../components/TipoClienteBadge'
 
-const emptyForm = { name: '', phone: '', address: '' }
+const emptyForm = { name: '', phone: '', address: '', tipo_cliente_id: '' }
 const PAGE_SIZE = 10
 
 async function buscarDuplicado({ name, phone }, excluirId) {
@@ -26,6 +29,9 @@ async function buscarDuplicado({ name, phone }, excluirId) {
 
 export default function Clientes() {
   const { user } = useAuth()
+  const { puedeCobrar } = useRol()
+  const tiposCliente = useTiposCliente() // precios especiales (paso 11)
+  const puedeAsignarTipo = puedeCobrar && tiposCliente.activo
   const [clients, setClients] = useState([])
   const [loading, setLoading] = useState(true)
   const [search, setSearch] = useState('')
@@ -73,13 +79,15 @@ export default function Clientes() {
 
   function openEdit(client) {
     setEditing(client)
-    setForm({ name: client.name, phone: client.phone ?? '', address: client.address ?? '' })
+    setForm({ name: client.name, phone: client.phone ?? '', address: client.address ?? '', tipo_cliente_id: client.tipo_cliente_id ?? '' })
     setModalOpen(true)
   }
 
   async function handleSave(e) {
     e.preventDefault()
     const datos = { name: form.name.trim().replace(/\s+/g, ' '), phone: form.phone.replace(/\D/g, ''), address: form.address.trim() }
+    // Solo caja y el administrador asignan el tipo (la base también lo exige).
+    if (puedeAsignarTipo) datos.tipo_cliente_id = form.tipo_cliente_id || null
     if (datos.phone && datos.phone.length !== 10) {
       return avisar('El teléfono debe tener 10 dígitos (ej. 3001234567).', 'error')
     }
@@ -145,7 +153,7 @@ export default function Clientes() {
           {clients.map((c) => (
             <div key={c.id} className="py-3 flex items-start justify-between gap-3">
               <div className="min-w-0 text-sm">
-                <div className="font-medium">{c.name}</div>
+                <div className="font-medium">{c.name} <TipoClienteBadge tipo={tiposCliente.tipoDe(c.tipo_cliente_id)} /></div>
                 {c.phone && <a href={`tel:${c.phone}`} className="text-slate-300 block">{c.phone}</a>}
                 {c.address && <div className="text-slate-400 text-xs truncate">{c.address}</div>}
               </div>
@@ -179,6 +187,7 @@ export default function Clientes() {
               <tr key={c.id} className="border-b border-panel-border/60 hover:bg-white/[0.03]">
                 <td className="py-3 font-medium">
                   <button onClick={() => setHistorial(c)} className="hover:text-panel-orange text-left">{c.name}</button>
+                  <TipoClienteBadge tipo={tiposCliente.tipoDe(c.tipo_cliente_id)} className="ml-2" />
                 </td>
                 <td className="py-3 text-slate-300">{c.phone || '—'}</td>
                 <td className="py-3 text-slate-300">{c.address || '—'}</td>
@@ -244,6 +253,25 @@ export default function Clientes() {
               onChange={(e) => setForm({ ...form, address: e.target.value })}
               className="w-full mb-6 px-3 py-2 rounded-lg bg-panel-bg border border-panel-border outline-none focus:border-panel-orange"
             />
+
+            {puedeAsignarTipo && (
+              <>
+                <label className="block text-sm mb-1 text-slate-300">Tipo de cliente <span className="text-slate-500">(precios especiales)</span></label>
+                <select
+                  value={form.tipo_cliente_id}
+                  onChange={(e) => setForm({ ...form, tipo_cliente_id: e.target.value })}
+                  className="w-full mb-6 px-3 py-2 rounded-lg bg-panel-bg border border-panel-border outline-none focus:border-panel-orange"
+                >
+                  <option value="">Normal (sin descuento)</option>
+                  {tiposCliente.tipos.filter((t) => t.activo || t.id === form.tipo_cliente_id).map((t) => (
+                    <option key={t.id} value={t.id}>{t.nombre}{Number(t.descuento_pct) > 0 ? ` — ${Number(t.descuento_pct)}%` : ''}</option>
+                  ))}
+                </select>
+              </>
+            )}
+            {!puedeAsignarTipo && editing && tiposCliente.tipoDe(editing.tipo_cliente_id) && (
+              <p className="mb-6 -mt-3 text-sm text-slate-400">Tipo: <TipoClienteBadge tipo={tiposCliente.tipoDe(editing.tipo_cliente_id)} /> <span className="text-xs">(lo cambia caja)</span></p>
+            )}
 
             <div className="flex justify-end gap-3">
               <button type="button" onClick={() => setModalOpen(false)} className="px-4 py-2 rounded-lg border border-panel-border text-slate-300 hover:bg-white/5">
