@@ -9,6 +9,8 @@ import { recalcularSaldo, siguienteNumeroPedido } from '../lib/pedidos'
 import { aPesosNumero, pesos } from '../lib/utilidades'
 import { avisar, confirmar } from './Avisos'
 import { useRol } from '../lib/rol'
+import MedioPago from './MedioPago'
+import { medioActivo, datosMedio } from '../lib/pagos'
 
 export default function PedidoFormModal({ order, inicial, onClose, onSaved }) {
   const { user } = useAuth()
@@ -16,6 +18,10 @@ export default function PedidoFormModal({ order, inicial, onClose, onSaved }) {
   // no se cambia después de crear el pedido (la base de datos también lo exige).
   const { puedeCobrar } = useRol()
   const [saving, setSaving] = useState(false)
+  // Medio de pago del abono inicial (paso 12).
+  const [hayMedio, setHayMedio] = useState(false)
+  const [medio, setMedio] = useState({ medio: '', detalle: '' })
+  useEffect(() => { medioActivo().then(setHayMedio) }, [])
   const [form, setForm] = useState({
     order_number: '',
     client_id: '',
@@ -58,6 +64,8 @@ export default function PedidoFormModal({ order, inicial, onClose, onSaved }) {
     if (!order && aPesosNumero(form.total) <= 0) {
       return avisar('Escribe el total del pedido (mayor que $0).', 'error')
     }
+    const conMedio = hayMedio && abonoInicial > 0 ? datosMedio(medio) : { datos: {} }
+    if (conMedio.error) return avisar(conMedio.error, 'error')
     if (!order && abonoInicial > aPesosNumero(form.total)) {
       return avisar('El abono inicial no puede ser mayor que el total.', 'error')
     }
@@ -115,7 +123,7 @@ export default function PedidoFormModal({ order, inicial, onClose, onSaved }) {
       // Si el pedido ya se creó pero el abono falla, NO se deja el formulario
       // abierto: volver a guardar crearía un pedido repetido.
       if (!error && abonoInicial > 0) {
-        const { error: errAbono } = await supabase.from('payments').insert({ order_id: orderId, amount: abonoInicial })
+        const { error: errAbono } = await supabase.from('payments').insert({ order_id: orderId, amount: abonoInicial, ...conMedio.datos })
         if (errAbono) {
           setSaving(false)
           avisar(`Pedido #${payload.order_number} creado, pero el abono no se registró (${errAbono.message}). Regístralo en Caja.`, 'error')
@@ -206,6 +214,12 @@ export default function PedidoFormModal({ order, inicial, onClose, onSaved }) {
             />
           )}
         </div>
+        {!order && puedeCobrar && hayMedio && aPesosNumero(form.advance) > 0 && (
+          <div className="col-span-full">
+            <label className="block text-sm mb-1 text-slate-300">¿Cómo pagó el abono? *</label>
+            <MedioPago valor={medio} onChange={setMedio} />
+          </div>
+        )}
 
         <div className="col-span-full flex items-center justify-between rounded-lg bg-panel-bg/60 border border-panel-border px-4 py-3 text-sm">
           <span className="text-slate-400">Saldo pendiente</span>

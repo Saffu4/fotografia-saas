@@ -12,7 +12,8 @@ function filasAbonos(order, payments) {
   const lista = (payments ?? []).slice().sort((a, b) => new Date(a.payment_date) - new Date(b.payment_date))
   const fila = (label, valor) => `<tr><td class="label">${label}</td><td>${plata(valor)}</td></tr>`
   if (lista.length === 0) return fila('Abonado', order.advance)
-  const abonos = lista.map((p) => fila(`Abono ${esc(new Date(p.payment_date).toLocaleDateString('es-CO'))}`, p.amount)).join('')
+  const medio = (p) => p.medio ? ` · ${esc(p.medio === 'efectivo' ? 'Efectivo' : p.medio_detalle ? `Transf. ${p.medio_detalle}` : 'Transferencia')}` : ''
+  const abonos = lista.map((p) => fila(`Abono ${esc(new Date(p.payment_date).toLocaleDateString('es-CO'))}${medio(p)}`, p.amount)).join('')
   return lista.length === 1 ? abonos : abonos + fila('Total abonado', order.advance)
 }
 

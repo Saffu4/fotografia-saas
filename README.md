@@ -155,5 +155,8 @@ duplicar datos):
    de estados válidos.
 10. `supabase/migracion_2026-12_paso7_fecha_pago.sql` — fecha real del pago
     (abonos atrasados) y fecha de digitación protegida.
+11. `supabase/migracion_2026-12_paso8_enviar_a_caja.sql` — botón "Enviar a caja".
+12. `supabase/migracion_2026-12_paso12_medio_pago.sql` — medio de pago de cada
+    abono (efectivo / transferencia y por dónde).
 
 Para una base nueva: `schema.sql` y después todas las migraciones en orden.
