@@ -162,5 +162,7 @@ duplicar datos):
     descuentos (valor normal, descuento con motivo y total calculado).
 14. `supabase/migracion_2026-12_paso12_medio_pago.sql` — medio de pago de cada
     abono (efectivo / transferencia y por dónde).
+15. `supabase/migracion_2026-12_paso13_borrar_producto.sql` — el administrador
+    puede borrar productos (si ya se usaron en pedidos, se desactivan).
 
 Para una base nueva: `schema.sql` y después todas las migraciones en orden.

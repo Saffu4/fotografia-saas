@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import Layout from '../components/Layout'
 import Modal from '../components/Modal'
 import CampoDinero from '../components/CampoDinero'
-import { avisar } from '../components/Avisos'
+import { avisar, confirmar } from '../components/Avisos'
 import { supabase } from '../lib/supabaseClient'
 import { useRol } from '../lib/rol'
 import { pesos, aPesosNumero } from '../lib/utilidades'
@@ -19,7 +19,7 @@ import {
 const campo = 'w-full px-3 py-2 rounded-lg bg-panel-bg border border-panel-border outline-none focus:border-panel-orange'
 const fechaHora = (iso) => new Date(iso).toLocaleString('es-CO', { day: '2-digit', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' })
 
-function ProductoModal({ producto, onClose, onSaved }) {
+function ProductoModal({ producto, esAdmin, onClose, onSaved }) {
   const nuevo = !producto
   const [f, setF] = useState({
     nombre: producto?.nombre ?? '',
@@ -53,6 +53,22 @@ function ProductoModal({ producto, onClose, onSaved }) {
     setGuardando(false)
     if (error) return avisar(mensajeInventario(error), 'error')
     avisar(nuevo ? 'Producto creado' : 'Producto actualizado')
+    onSaved()
+  }
+
+  // Solo el administrador: borra el producto y su historial. Si ya se usó en
+  // pedidos, la base no lo borra: lo desactiva (para no perder lo que llevó
+  // cada pedido).
+  async function borrar() {
+    if (!(await confirmar(`¿Borrar "${producto.nombre}"?\nSe borra también su historial de entradas y conteos. Si ya se usó en algún pedido, solo se desactiva.`,
+      { peligro: true, aceptar: 'Borrar', titulo: 'Borrar producto' }))) return
+    setGuardando(true)
+    const { data, error } = await supabase.rpc('borrar_producto', { p_id: producto.id })
+    setGuardando(false)
+    if (error) {
+      return avisar(['PGRST202', '42883'].includes(error.code) ? 'Falta activar el borrado de productos en la base de datos (paso 13).' : error.message, 'error')
+    }
+    avisar(data === 'desactivado' ? `"${producto.nombre}" ya se usó en pedidos: se desactivó en vez de borrarse.` : `"${producto.nombre}" borrado`)
     onSaved()
   }
 
@@ -94,6 +110,9 @@ function ProductoModal({ producto, onClose, onSaved }) {
           {nuevo ? 'La cantidad después solo cambia con entradas, pedidos o un conteo: así queda registro de todo.' : 'La cantidad no se edita aquí: usa "+ Entrada" o "Contar".'}
         </p>
         <div className="flex justify-end gap-3">
+          {!nuevo && esAdmin && (
+            <button type="button" disabled={guardando} onClick={borrar} className="mr-auto px-4 py-2 rounded-lg text-red-400 hover:bg-red-500/10 disabled:opacity-50">🗑️ Borrar</button>
+          )}
           <button type="button" onClick={onClose} className="px-4 py-2 rounded-lg border border-panel-border text-slate-300 hover:bg-white/5">Cancelar</button>
           <button disabled={guardando} className="px-4 py-2 rounded-lg bg-panel-orange font-medium hover:bg-orange-600 disabled:opacity-50">{guardando ? 'Guardando...' : 'Guardar'}</button>
         </div>
@@ -202,7 +221,7 @@ function HistorialModal({ producto, onClose }) {
 }
 
 export default function Inventario() {
-  const { puedeCobrar, cargando: cargandoRol } = useRol()
+  const { puedeCobrar, esAdmin, cargando: cargandoRol } = useRol()
   const [productos, setProductos] = useState([])
   const [estado, setEstado] = useState('cargando') // cargando | listo | sin-migracion | error
   const [buscar, setBuscar] = useState('')
@@ -326,7 +345,7 @@ export default function Inventario() {
         </>
       )}
 
-      {modal?.tipo === 'producto' && <ProductoModal producto={modal.producto} onClose={cerrar} onSaved={guardado} />}
+      {modal?.tipo === 'producto' && <ProductoModal producto={modal.producto} esAdmin={esAdmin} onClose={cerrar} onSaved={guardado} />}
       {(modal?.tipo === 'entrada' || modal?.tipo === 'ajuste') && <MovimientoModal producto={modal.producto} tipo={modal.tipo} onClose={cerrar} onSaved={guardado} />}
       {modal?.tipo === 'historial' && <HistorialModal producto={modal.producto} onClose={cerrar} />}
     </Layout>
