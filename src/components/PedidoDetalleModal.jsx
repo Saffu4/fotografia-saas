@@ -9,6 +9,7 @@ import { avisar, confirmar } from './Avisos'
 import { htmlRecibo, generarReciboPdf, nombreArchivoRecibo, descargar } from '../lib/recibo'
 import { useRol } from '../lib/rol'
 import UsoInventarioPedido from './UsoInventarioPedido'
+import { usoDePedido, devolverUso, textoUso, mensajeInventario } from '../lib/inventario'
 // Escapa texto antes de meterlo en el HTML del recibo impreso.
 
 const TABS = ['Detalles Generales', 'Abonos / Pagos', 'Observaciones']
@@ -51,6 +52,20 @@ export default function PedidoDetalleModal({ orderId, onClose, onChanged, tabIni
 
   // El estado se guarda apenas se elige (antes había que presionar
   // "Actualizar Estado" y, si se cerraba la ventana, el cambio se perdía).
+  // Al cancelar: si el pedido usó productos del inventario, pregunta si
+  // vuelven a la bodega (si ya se gastaron, se dejan descontados).
+  const [versionUso, setVersionUso] = useState(0)
+  async function ofrecerDevolucion() {
+    const uso = await usoDePedido(orderId)
+    if (!uso.length) return
+    if (!(await confirmar(`Este pedido usó: ${textoUso(uso)}.\n¿Devolverlos al inventario? (Si ya se gastaron o dañaron, elige Cancelar y quedan descontados).`,
+      { titulo: 'Productos del inventario', aceptar: 'Sí, devolver' }))) return
+    const { error } = await devolverUso(orderId, uso)
+    if (error) return avisar('No se devolvieron al inventario: ' + mensajeInventario(error), 'error')
+    avisar('Productos devueltos al inventario')
+    setVersionUso((v) => v + 1)
+  }
+
   async function cambiarEstado(nuevo) {
     const anterior = status
     if (nuevo === 'Cancelado' && !puedeCobrar) {
@@ -70,6 +85,7 @@ export default function PedidoDetalleModal({ orderId, onClose, onChanged, tabIni
     setOrder((o) => ({ ...o, status: nuevo }))
     setEstadoGuardado(true)
     setTimeout(() => setEstadoGuardado(false), 2500)
+    if (nuevo === 'Cancelado' && anterior !== 'Cancelado') await ofrecerDevolucion()
     onChanged()
   }
 
@@ -259,7 +275,7 @@ export default function PedidoDetalleModal({ orderId, onClose, onChanged, tabIni
               <div className="text-slate-400 mt-3">Responsable</div>
               <div>{order.responsible ?? '—'}</div>
             </div>
-            <UsoInventarioPedido orderId={orderId} puedeDevolver={puedeCobrar} />
+            <UsoInventarioPedido key={versionUso} orderId={orderId} puedeDevolver={puedeCobrar} />
             <form onSubmit={guardarEnlace} className="pt-3">
               <label className="block text-slate-400 mb-1">Enlace de las fotos (Drive, WeTransfer…)</label>
               {tieneColumna && !faltaColumna ? (

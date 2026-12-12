@@ -93,6 +93,16 @@ begin
     raise exception 'El producto "%" está desactivado.', p.nombre using errcode = '23514';
   end if;
 
+  -- Una devolución de un pedido no puede pasar de lo que ese pedido usó
+  -- (evita devolver dos veces por un doble clic).
+  if new.tipo = 'devolucion' and new.order_id is not null then
+    if new.cantidad > (select coalesce(-sum(cantidad), 0) from public.inventario_movimientos
+                       where order_id = new.order_id and producto_id = new.producto_id
+                         and tipo in ('salida', 'devolucion')) then
+      raise exception 'Ese pedido no tiene tantos "%" por devolver.', p.nombre using errcode = '23514';
+    end if;
+  end if;
+
   nueva := p.existencia + new.cantidad;
   if nueva < 0 then
     raise exception 'No hay suficiente "%": quedan %, se pidieron %.', p.nombre, p.existencia, abs(new.cantidad)

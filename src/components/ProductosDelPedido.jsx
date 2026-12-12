@@ -43,6 +43,7 @@ export default function ProductosDelPedido({ orderId, valor, onChange }) {
       {usados.length > 0 && (
         <div className="mb-3 text-sm text-slate-400">
           Ya descontado: {usados.map((u) => `${u.nombre} × ${u.cantidad}`).join(' · ')}
+          <div className="text-xs text-slate-500">Para devolver algo, caja lo hace desde 👁️ Ver del pedido.</div>
         </div>
       )}
 

@@ -89,7 +89,7 @@ export async function movimientosDePedido(orderId) {
 // Mensaje claro para mostrar (los de la base ya vienen en español).
 export function mensajeInventario(error) {
   if (!error) return ''
-  if (error.code === '23505') return 'Ya existe un producto con ese nombre.'
+  if (error.code === '23505') return 'Ya existe un producto con ese nombre (revisa también los desactivados).'
   if (error.code === '42501' && !/caja/i.test(error.message)) return 'Tu cuenta no tiene permiso para esto.'
   return error.message
 }
@@ -100,4 +100,25 @@ export function cantidadConUnidad(n, unidad) {
   if (Math.abs(n) === 1) return `${n} ${u}`
   const plural = /[aeiouáéíóú]$/i.test(u) ? `${u}s` : `${u}es`
   return `${n} ${plural}`
+}
+
+// Devuelve al inventario todo lo que usó un pedido (al cancelarlo o
+// eliminarlo, si los productos no se gastaron). `uso` sale de usoPorProducto.
+// Con conPedido=false (pedido ya eliminado) los movimientos quedan sin pedido.
+export async function devolverUso(orderId, uso, { conPedido = true, nota = 'Devuelto al cancelar el pedido' } = {}) {
+  if (!uso?.length) return { error: null }
+  const filas = uso.map((u) => ({
+    producto_id: u.producto_id, tipo: 'devolucion', cantidad: u.cantidad,
+    order_id: conPedido ? orderId : null, nota,
+  }))
+  const { error } = await supabase.from('inventario_movimientos').insert(filas)
+  return { error }
+}
+
+export const textoUso = (uso) => uso.map((u) => `${u.nombre} × ${u.cantidad}`).join(', ')
+
+// Lo que usó un pedido (vacío si el inventario no está activado).
+export async function usoDePedido(orderId) {
+  const r = await movimientosDePedido(orderId)
+  return r.error ? [] : usoPorProducto(r.movimientos)
 }

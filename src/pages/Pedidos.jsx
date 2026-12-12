@@ -8,6 +8,7 @@ import { limpiarBusqueda, useDebounce, pesos } from '../lib/utilidades'
 import { buscarClientes } from '../lib/datos'
 import { avisar, confirmar } from '../components/Avisos'
 import { useRol } from '../lib/rol'
+import { usoDePedido, devolverUso, textoUso, mensajeInventario } from '../lib/inventario'
 const PAGE_SIZE = 10
 
 // "8 días" en gris; en rojo si pasa de DIAS_ATRASO. Nada si ya se entregó.
@@ -92,9 +93,19 @@ export default function Pedidos() {
 
   async function handleDelete(order) {
     if (!(await confirmar(`¿Eliminar el pedido #${order.order_number}?`, { peligro: true, aceptar: 'Eliminar' }))) return
+    // Si usó productos del inventario, se pregunta ANTES de borrar (después
+    // ya no se sabe qué usó) y se devuelven solo si el borrado funciona.
+    const uso = await usoDePedido(order.id)
+    const devolver = uso.length > 0 && await confirmar(
+      `Este pedido usó: ${textoUso(uso)}.\n¿Devolverlos al inventario? (Si ya se gastaron, elige Cancelar y quedan descontados).`,
+      { titulo: 'Productos del inventario', aceptar: 'Sí, devolver' })
     const { data: borrados, error } = await supabase.from('orders').delete().eq('id', order.id).select('id')
     if (error) return avisar('Error: ' + error.message, 'error')
     if (!borrados?.length) return avisar('Solo caja o el administrador pueden eliminar pedidos.', 'error')
+    if (devolver) {
+      const r = await devolverUso(order.id, uso, { conPedido: false, nota: `Devuelto al eliminar el pedido #${order.order_number}` })
+      if (r.error) avisar(`Pedido eliminado, pero los productos no volvieron al inventario: ${mensajeInventario(r.error)}`, 'error')
+    }
     avisar(`Pedido #${order.order_number} eliminado`)
     setRefreshKey((k) => k + 1)
   }

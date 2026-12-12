@@ -10,7 +10,7 @@ import { aPesosNumero, pesos } from '../lib/utilidades'
 import { avisar, confirmar } from './Avisos'
 import { useRol } from '../lib/rol'
 import ProductosDelPedido from './ProductosDelPedido'
-import { prepararSalidas, descontarParaPedido, mensajeInventario } from '../lib/inventario'
+import { prepararSalidas, descontarParaPedido, mensajeInventario, usoDePedido, devolverUso, textoUso } from '../lib/inventario'
 
 export default function PedidoFormModal({ order, inicial, onClose, onSaved }) {
   const { user } = useAuth()
@@ -151,6 +151,14 @@ export default function PedidoFormModal({ order, inicial, onClose, onSaved }) {
     if (error) {
       avisar('Error al guardar el pedido: ' + error.message, 'error')
       return
+    }
+    if (order && form.status === 'Cancelado' && order.status !== 'Cancelado') {
+      const uso = await usoDePedido(orderId)
+      if (uso.length && await confirmar(`Este pedido usó: ${textoUso(uso)}.\n¿Devolverlos al inventario? (Si ya se gastaron o dañaron, elige Cancelar y quedan descontados).`,
+        { titulo: 'Productos del inventario', aceptar: 'Sí, devolver' })) {
+        const r = await devolverUso(orderId, uso)
+        if (r.error) avisoInventario = 'No se devolvieron al inventario: ' + mensajeInventario(r.error)
+      }
     }
     if (avisoInventario) avisar(`Pedido #${payload.order_number} guardado. ${avisoInventario}`, 'error')
     else avisar(order ? 'Pedido actualizado'
