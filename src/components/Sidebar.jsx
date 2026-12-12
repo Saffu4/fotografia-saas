@@ -7,6 +7,7 @@ const links = [
   { to: '/clientes', label: 'Clientes', icon: '👥' },
   { to: '/pedidos', label: 'Pedidos', icon: '🧾' },
   { to: '/agenda', label: 'Agenda', icon: '📅' },
+  { to: '/inventario', label: 'Inventario', icon: '📦' },
   { to: '/reportes', label: 'Reportes', icon: '📊', soloAdmin: true },
   { to: '/buzon', label: 'Buzón Interno', icon: '📥' },
   { to: '/configuracion', label: 'Configuración', icon: '⚙️', soloAdmin: true },

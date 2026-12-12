@@ -8,6 +8,11 @@ import { pesos, aPesosNumero, enlaceWhatsApp, telefonoWhatsApp } from '../lib/ut
 import { avisar, confirmar } from './Avisos'
 import { htmlRecibo, generarReciboPdf, nombreArchivoRecibo, descargar } from '../lib/recibo'
 import { useRol } from '../lib/rol'
+import UsoInventarioPedido from './UsoInventarioPedido'
+import { usoDePedido, devolverUso, textoUso, mensajeInventario } from '../lib/inventario'
+import { useTiposCliente, valorNormal, tieneDescuento, formatoPct } from '../lib/descuentos'
+import DescuentoPedido from './DescuentoPedido'
+import TipoClienteBadge from './TipoClienteBadge'
 import MedioPago from './MedioPago'
 import { medioActivo, datosMedio, textoMedio, MEDIOS } from '../lib/pagos'
 // Escapa texto antes de meterlo en el HTML del recibo impreso.
@@ -16,6 +21,7 @@ const TABS = ['Detalles Generales', 'Abonos / Pagos', 'Observaciones']
 
 export default function PedidoDetalleModal({ orderId, onClose, onChanged, tabInicial }) {
   const { puedeCobrar } = useRol()
+  const tiposCliente = useTiposCliente() // descuentos por tipo de cliente (paso 11)
   const [tab, setTab] = useState(tabInicial ?? TABS[0])
   const [ultimoAbono, setUltimoAbono] = useState(null) // para ofrecer el recibo justo después de cobrar
   const [order, setOrder] = useState(null)
@@ -56,6 +62,20 @@ export default function PedidoDetalleModal({ orderId, onClose, onChanged, tabIni
 
   // El estado se guarda apenas se elige (antes había que presionar
   // "Actualizar Estado" y, si se cerraba la ventana, el cambio se perdía).
+  // Al cancelar: si el pedido usó productos del inventario, pregunta si
+  // vuelven a la bodega (si ya se gastaron, se dejan descontados).
+  const [versionUso, setVersionUso] = useState(0)
+  async function ofrecerDevolucion() {
+    const uso = await usoDePedido(orderId)
+    if (!uso.length) return
+    if (!(await confirmar(`Este pedido usó: ${textoUso(uso)}.\n¿Devolverlos al inventario? (Si ya se gastaron o dañaron, elige Cancelar y quedan descontados).`,
+      { titulo: 'Productos del inventario', aceptar: 'Sí, devolver' }))) return
+    const { error } = await devolverUso(orderId, uso)
+    if (error) return avisar('No se devolvieron al inventario: ' + mensajeInventario(error), 'error')
+    avisar('Productos devueltos al inventario')
+    setVersionUso((v) => v + 1)
+  }
+
   async function cambiarEstado(nuevo) {
     const anterior = status
     if (nuevo === 'Cancelado' && !puedeCobrar) {
@@ -75,6 +95,7 @@ export default function PedidoDetalleModal({ orderId, onClose, onChanged, tabIni
     setOrder((o) => ({ ...o, status: nuevo }))
     setEstadoGuardado(true)
     setTimeout(() => setEstadoGuardado(false), 2500)
+    if (nuevo === 'Cancelado' && anterior !== 'Cancelado') await ofrecerDevolucion()
     onChanged()
   }
 
@@ -266,7 +287,7 @@ export default function PedidoDetalleModal({ orderId, onClose, onChanged, tabIni
           <div className="space-y-2">
             <div>
               <div className="text-slate-400">Información del Cliente</div>
-              <div className="font-medium">{client?.name ?? '—'}</div>
+              <div className="font-medium">{client?.name ?? '—'} <TipoClienteBadge tipo={tiposCliente.tipoDe(client?.tipo_cliente_id)} /></div>
               <div className="text-slate-300">{client?.phone ?? '—'}</div>
             </div>
             <div>
@@ -280,6 +301,7 @@ export default function PedidoDetalleModal({ orderId, onClose, onChanged, tabIni
               <div className="text-slate-400 mt-3">Responsable</div>
               <div>{order.responsible ?? '—'}</div>
             </div>
+            <UsoInventarioPedido key={versionUso} orderId={orderId} puedeDevolver={puedeCobrar} />
             <form onSubmit={guardarEnlace} className="pt-3">
               <label className="block text-slate-400 mb-1">Enlace de las fotos (Drive, WeTransfer…)</label>
               {tieneColumna && !faltaColumna ? (
@@ -324,6 +346,12 @@ export default function PedidoDetalleModal({ orderId, onClose, onChanged, tabIni
               </div>
             </div>
             <div className="pt-2 space-y-1">
+              {tieneDescuento(order) && (
+                <>
+                  <div className="flex justify-between"><span className="text-slate-400">Valor normal</span><span>{pesos(valorNormal(order))}</span></div>
+                  <div className="flex justify-between gap-2"><span className="text-violet-300">Descuento <span className="text-xs text-slate-400">({order.descuento_motivo})</span></span><span className="text-violet-300 whitespace-nowrap">−{pesos(order.descuento)}</span></div>
+                </>
+              )}
               <div className="flex justify-between"><span className="text-slate-400">Total</span><span className="font-bold">${Number(order.total).toLocaleString('es-CO')}</span></div>
               <div className="flex justify-between"><span className="text-slate-400">Abonado</span><span>${Number(order.advance).toLocaleString('es-CO')}</span></div>
               <div className="flex justify-between"><span className="text-slate-400">Saldo Pendiente</span><span className="font-bold">${Number(order.balance).toLocaleString('es-CO')}</span></div>
@@ -358,6 +386,11 @@ export default function PedidoDetalleModal({ orderId, onClose, onChanged, tabIni
           {!puedeCobrar ? (
             <div className="mb-4 rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-sm text-amber-200">
               💵 Los abonos se registran en <b>caja</b>.
+              {(() => {
+                const t = tiposCliente.tipoDe(client?.tipo_cliente_id)
+                return t && Number(t.descuento_pct) > 0 && !tieneDescuento(order)
+                  ? ` Cliente ${t.nombre}: caja aplica el ${formatoPct(t.descuento_pct)} de descuento al cobrar.` : ''
+              })()}
               {Number(order.balance) > 0 ? ` El cliente debe pagar ${pesos(order.balance)} allá.` : ' Este pedido ya está pagado.'}
               {Number(order.balance) > 0 && order.status !== 'Cancelado' && (
                 <button
@@ -378,6 +411,14 @@ export default function PedidoDetalleModal({ orderId, onClose, onChanged, tabIni
             </div>
           ) : (
           <>
+          {tiposCliente.activo && order.status !== 'Cancelado' && (
+            <DescuentoPedido
+              key={`${order.descuento}-${order.total}-${order.advance}`}
+              order={order}
+              tipo={tiposCliente.tipoDe(client?.tipo_cliente_id)}
+              onSaved={async () => { await loadAll(); onChanged() }}
+            />
+          )}
           <form onSubmit={handleAddPayment} className="flex flex-wrap gap-2 mb-4">
             <CampoDinero
               placeholder="Monto del abono" mostrarAyuda
