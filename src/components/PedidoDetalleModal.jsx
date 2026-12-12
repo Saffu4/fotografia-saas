@@ -8,6 +8,7 @@ import { pesos, aPesosNumero, enlaceWhatsApp, telefonoWhatsApp } from '../lib/ut
 import { avisar, confirmar } from './Avisos'
 import { htmlRecibo, generarReciboPdf, nombreArchivoRecibo, descargar } from '../lib/recibo'
 import { useRol } from '../lib/rol'
+import UsoInventarioPedido from './UsoInventarioPedido'
 // Escapa texto antes de meterlo en el HTML del recibo impreso.
 
 const TABS = ['Detalles Generales', 'Abonos / Pagos', 'Observaciones']
@@ -258,6 +259,7 @@ export default function PedidoDetalleModal({ orderId, onClose, onChanged, tabIni
               <div className="text-slate-400 mt-3">Responsable</div>
               <div>{order.responsible ?? '—'}</div>
             </div>
+            <UsoInventarioPedido orderId={orderId} puedeDevolver={puedeCobrar} />
             <form onSubmit={guardarEnlace} className="pt-3">
               <label className="block text-slate-400 mb-1">Enlace de las fotos (Drive, WeTransfer…)</label>
               {tieneColumna && !faltaColumna ? (

@@ -9,6 +9,8 @@ import { recalcularSaldo, siguienteNumeroPedido } from '../lib/pedidos'
 import { aPesosNumero, pesos } from '../lib/utilidades'
 import { avisar, confirmar } from './Avisos'
 import { useRol } from '../lib/rol'
+import ProductosDelPedido from './ProductosDelPedido'
+import { prepararSalidas, descontarParaPedido, mensajeInventario } from '../lib/inventario'
 
 export default function PedidoFormModal({ order, inicial, onClose, onSaved }) {
   const { user } = useAuth()
@@ -16,6 +18,8 @@ export default function PedidoFormModal({ order, inicial, onClose, onSaved }) {
   // no se cambia después de crear el pedido (la base de datos también lo exige).
   const { puedeCobrar } = useRol()
   const [saving, setSaving] = useState(false)
+  // Productos del inventario que se usan en este pedido (se descuentan al guardar).
+  const [inventario, setInventario] = useState({ productos: [], elegidos: [] })
   const [form, setForm] = useState({
     order_number: '',
     client_id: '',
@@ -72,6 +76,8 @@ export default function PedidoFormModal({ order, inicial, onClose, onSaved }) {
       `Este pedido todavía debe ${pesos(balance)}.\n¿Guardarlo como Entregado de todas formas?`,
       { titulo: 'Entregar con saldo pendiente', aceptar: 'Sí, guardar' }
     ))) return
+    const salidas = prepararSalidas(inventario.elegidos, inventario.productos)
+    if (salidas.error) return avisar(salidas.error, 'error')
     setSaving(true)
 
     const payload = {
@@ -111,14 +117,28 @@ export default function PedidoFormModal({ order, inicial, onClose, onSaved }) {
       }
       orderId = created?.id
       if (created?.order_number) payload.order_number = created.order_number // el que asignó la base
+    }
 
+    // Lo usado del inventario se descuenta apenas el pedido existe. Si no
+    // alcanza (otra persona lo usó al mismo tiempo), el pedido queda guardado
+    // y se avisa para corregirlo.
+    let avisoInventario = ''
+    if (!error && orderId && salidas.items.length) {
+      const { error: errInv } = await descontarParaPedido(orderId, salidas.items)
+      if (errInv) avisoInventario = `No se descontó del inventario: ${mensajeInventario(errInv)} Revísalo en Inventario.`
+      // Ya se intentó: si el formulario sigue abierto y se guarda otra vez,
+      // no se descuenta dos veces.
+      setInventario((i) => ({ ...i, elegidos: [] }))
+    }
+
+    if (!order) {
       // Si el pedido ya se creó pero el abono falla, NO se deja el formulario
       // abierto: volver a guardar crearía un pedido repetido.
       if (!error && abonoInicial > 0) {
         const { error: errAbono } = await supabase.from('payments').insert({ order_id: orderId, amount: abonoInicial })
         if (errAbono) {
           setSaving(false)
-          avisar(`Pedido #${payload.order_number} creado, pero el abono no se registró (${errAbono.message}). Regístralo en Caja.`, 'error')
+          avisar(`Pedido #${payload.order_number} creado, pero el abono no se registró (${errAbono.message}). Regístralo en Caja.${avisoInventario ? ' ' + avisoInventario : ''}`, 'error')
           onSaved({ id: orderId, nuevo: true })
           return
         }
@@ -132,7 +152,8 @@ export default function PedidoFormModal({ order, inicial, onClose, onSaved }) {
       avisar('Error al guardar el pedido: ' + error.message, 'error')
       return
     }
-    avisar(order ? 'Pedido actualizado'
+    if (avisoInventario) avisar(`Pedido #${payload.order_number} guardado. ${avisoInventario}`, 'error')
+    else avisar(order ? 'Pedido actualizado'
       : puedeCobrar ? `Pedido #${payload.order_number} creado`
       : `Pedido #${payload.order_number} creado. El cliente debe pasar a caja a pagar.`)
     onSaved({ id: orderId, nuevo: !order })
@@ -234,6 +255,8 @@ export default function PedidoFormModal({ order, inicial, onClose, onSaved }) {
             {ESTADOS_PEDIDO.map((s) => <option key={s} value={s}>{s}</option>)}
           </select>
         </div>
+
+        <ProductosDelPedido orderId={order?.id} valor={inventario} onChange={setInventario} />
 
         <div className="col-span-full">
           <label className="block text-sm mb-1 text-slate-300">Observaciones</label>
