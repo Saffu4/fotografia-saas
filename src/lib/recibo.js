@@ -16,6 +16,16 @@ function filasAbonos(order, payments) {
   return lista.length === 1 ? abonos : abonos + fila('Total abonado', order.advance)
 }
 
+// Valor normal y descuento (solo si el pedido tiene descuento).
+function filasDescuento(order) {
+  const d = Number(order.descuento || 0)
+  if (!(d > 0)) return ''
+  const normal = order.subtotal != null ? Number(order.subtotal) : Number(order.total || 0) + d
+  const motivo = order.descuento_motivo ? ` (${esc(order.descuento_motivo)})` : ''
+  return `<tr><td class="label">Valor normal</td><td>${plata(normal)}</td></tr>`
+    + `<tr><td class="label">Descuento${motivo}</td><td>−${plata(d)}</td></tr>`
+}
+
 // Documento HTML completo del recibo (80 mm de ancho).
 export function htmlRecibo({ order, client, payments }, { logoUrl, paraPdf = false } = {}) {
   return `
@@ -54,6 +64,7 @@ export function htmlRecibo({ order, client, payments }, { logoUrl, paraPdf = fal
     <tr><td class="label">Teléfono</td><td>${esc(client?.phone)}</td></tr>
     <tr><td class="label">Tipo de trabajo</td><td>${esc(order.work_type)}</td></tr>
     <tr><td class="label">Responsable</td><td>${esc(order.responsible)}</td></tr>
+    ${filasDescuento(order)}
     <tr><td class="label">Total</td><td>${plata(order.total)}</td></tr>
     ${filasAbonos(order, payments)}
     <tr class="total"><td class="label">Saldo Pendiente</td><td>${plata(order.balance)}</td></tr>
