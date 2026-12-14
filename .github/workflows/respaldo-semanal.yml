@@ -1,0 +1,60 @@
+name: Respaldo semanal
+
+# Domingo 11:00 p. m. hora Colombia (lunes 04:00 UTC). GitHub puede
+# demorarlo unos minutos. "Run workflow" en la pestaña Actions lo corre a mano.
+on:
+  schedule:
+    - cron: '0 4 * * 1'
+  workflow_dispatch:
+
+concurrency: respaldo-semanal
+
+permissions:
+  contents: read
+
+jobs:
+  respaldo:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+      DRIVE_URL: ${{ secrets.DRIVE_URL }}
+      DRIVE_CLAVE: ${{ secrets.DRIVE_CLAVE }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Revisar secretos
+        run: |
+          for s in SUPABASE_DB_URL DRIVE_URL DRIVE_CLAVE; do
+            if [ -z "${!s}" ]; then echo "::error::Falta el secreto $s en Settings > Secrets and variables > Actions"; exit 1; fi
+          done
+
+      - name: Instalar pg_dump 17
+        run: |
+          sudo install -d /usr/share/postgresql-common/pgdg
+          sudo curl -fsSL -o /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc https://www.postgresql.org/media/keys/ACCC4CF8.asc
+          echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt noble-pgdg main" | sudo tee /etc/apt/sources.list.d/pgdg.list >/dev/null
+          sudo apt-get update -qq
+          sudo apt-get install -yqq postgresql-client-17
+          pip install -q psycopg2-binary==2.9.10 openpyxl==3.1.5
+
+      - name: Copia de la base
+        run: |
+          FECHA=$(TZ=America/Bogota date +%F)
+          echo "FECHA=$FECHA" >> "$GITHUB_ENV"
+          mkdir -p salida
+          PGD=/usr/lib/postgresql/17/bin
+          # Datos y estructura de la aplicación (todo el esquema public).
+          $PGD/pg_dump "$SUPABASE_DB_URL" -Fc --no-owner --no-privileges -n public -f "salida/fotoshow_$FECHA.dump"
+          # Cuentas de usuario: los pedidos y clientes apuntan a ellas.
+          $PGD/pg_dump "$SUPABASE_DB_URL" -Fc --data-only -t auth.users -t auth.identities -f "salida/fotoshow_usuarios_$FECHA.dump"
+          # Comprobar que los archivos se pueden leer antes de subirlos.
+          $PGD/pg_restore --list "salida/fotoshow_$FECHA.dump" | grep -q "TABLE DATA public orders"
+          $PGD/pg_restore --list "salida/fotoshow_usuarios_$FECHA.dump" >/dev/null
+          ls -la salida
+
+      - name: Excel legible
+        run: python scripts/respaldo/exportar_excel.py "salida/fotoshow_$FECHA.xlsx"
+
+      - name: Subir a Google Drive
+        run: python scripts/respaldo/subir_drive.py "$FECHA" salida/*
