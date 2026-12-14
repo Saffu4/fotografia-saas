@@ -164,5 +164,7 @@ duplicar datos):
     abono (efectivo / transferencia y por dónde).
 15. `supabase/migracion_2026-12_paso13_borrar_producto.sql` — el administrador
     puede borrar productos (si ya se usaron en pedidos, se desactivan).
+16. `supabase/migracion_2026-12_paso14_corte_laser.sql` — corte láser: materiales
+    en láminas descontados por área (cm²) y tarifa estándar por material.
 
 Para una base nueva: `schema.sql` y después todas las migraciones en orden.

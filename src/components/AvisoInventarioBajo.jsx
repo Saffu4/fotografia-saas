@@ -3,6 +3,10 @@ import { useNavigate } from 'react-router-dom'
 import { supabase } from '../lib/supabaseClient'
 import { useAuth } from '../lib/useAuth'
 import { listarProductos, estaBajo } from '../lib/inventario'
+import { esPorArea, aLaminas } from '../lib/laser'
+
+// Materiales por área (acrílico) se muestran en láminas.
+const cant = (p, n) => esPorArea(p) ? `${aLaminas(n, p).toLocaleString('es-CO')} lám.` : n
 
 // Aviso emergente para caja y administrador cuando un producto del
 // inventario llega a su mínimo (o se agota). Al entrar se muestra un
@@ -34,7 +38,7 @@ export default function AvisoInventarioBajo() {
           setAvisos([{
             clave: 'resumen',
             titulo: ahora.length === 1 ? '1 producto por acabarse' : `${ahora.length} productos por acabarse`,
-            detalle: ahora.slice(0, 4).map((p) => `${p.nombre}: ${p.existencia}`).join(' · ') + (ahora.length > 4 ? ' · …' : ''),
+            detalle: ahora.slice(0, 4).map((p) => `${p.nombre}: ${cant(p, p.existencia)}`).join(' · ') + (ahora.length > 4 ? ' · …' : ''),
           }])
         }
         return
@@ -47,7 +51,7 @@ export default function AvisoInventarioBajo() {
         ...nuevos.map((p) => ({
           clave: p.id,
           titulo: p.existencia === 0 ? `Se agotó: ${p.nombre}` : `Se está acabando: ${p.nombre}`,
-          detalle: `Quedan ${p.existencia} (mínimo ${p.minimo}).`,
+          detalle: `Quedan ${cant(p, p.existencia)} (mínimo ${cant(p, p.minimo)}).`,
         })),
       ].slice(-3))
     }

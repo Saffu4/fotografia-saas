@@ -10,6 +10,7 @@ import { aPesosNumero, pesos } from '../lib/utilidades'
 import { avisar, confirmar } from './Avisos'
 import { useRol } from '../lib/rol'
 import ProductosDelPedido from './ProductosDelPedido'
+import CorteLaser, { resumenLaser } from './CorteLaser'
 import { prepararSalidas, descontarParaPedido, mensajeInventario, usoDePedido, devolverUso, textoUso } from '../lib/inventario'
 import { useTiposCliente, descuentoSugerido, motivoDeTipo, validarDescuento, valorNormal, formatoPct, tieneDescuento } from '../lib/descuentos'
 import TipoClienteBadge from './TipoClienteBadge'
@@ -20,10 +21,14 @@ export default function PedidoFormModal({ order, inicial, onClose, onSaved }) {
   const { user } = useAuth()
   // Empleados y operador no cobran: el abono se registra en caja y el total
   // no se cambia después de crear el pedido (la base de datos también lo exige).
-  const { puedeCobrar } = useRol()
+  const { puedeCobrar, esOperador } = useRol()
   const [saving, setSaving] = useState(false)
   // Productos del inventario que se usan en este pedido (se descuentan al guardar).
   const [inventario, setInventario] = useState({ productos: [], elegidos: [] })
+  // Corte láser (paso 14): líneas de la calculadora. Gustavo (operador) la usa
+  // al crear el pedido; caja y el administrador también al editar.
+  const [laser, setLaser] = useState([])
+  const verLaser = (esOperador || puedeCobrar) && (!order || puedeCobrar)
   // Descuentos (paso 11): solo caja y el administrador los aplican.
   const tiposCliente = useTiposCliente()
   const conDescuento = tiposCliente.activo && puedeCobrar
@@ -112,7 +117,8 @@ export default function PedidoFormModal({ order, inicial, onClose, onSaved }) {
       `Este pedido todavía debe ${pesos(balance)}.\n¿Guardarlo como Entregado de todas formas?`,
       { titulo: 'Entregar con saldo pendiente', aceptar: 'Sí, guardar' }
     ))) return
-    const salidas = prepararSalidas(inventario.elegidos, inventario.productos)
+    const corte = resumenLaser(laser, inventario.productos)
+    const salidas = prepararSalidas([...inventario.elegidos, ...corte.items], inventario.productos)
     if (salidas.error) return avisar(salidas.error, 'error')
     setSaving(true)
 
@@ -124,7 +130,10 @@ export default function PedidoFormModal({ order, inicial, onClose, onSaved }) {
       total: aPesosNumero(form.total),
       responsible: form.responsible,
       status: form.status,
-      observations: form.observations,
+      // Lo calculado en corte láser queda escrito en las observaciones.
+      observations: corte.descripcion && !form.observations.includes(corte.descripcion)
+        ? [form.observations.trim(), corte.descripcion].filter(Boolean).join('\n')
+        : form.observations,
     }
     // Con descuentos activos, caja envía el valor normal y el descuento; la
     // base calcula el total (valor normal − descuento).
@@ -173,6 +182,7 @@ export default function PedidoFormModal({ order, inicial, onClose, onSaved }) {
       // Ya se intentó: si el formulario sigue abierto y se guarda otra vez,
       // no se descuenta dos veces.
       setInventario((i) => ({ ...i, elegidos: [] }))
+      setLaser([])
     }
 
     if (!order) {
@@ -353,6 +363,15 @@ export default function PedidoFormModal({ order, inicial, onClose, onSaved }) {
             {ESTADOS_PEDIDO.map((s) => <option key={s} value={s}>{s}</option>)}
           </select>
         </div>
+
+        {verLaser && (
+          <CorteLaser
+            productos={inventario.productos}
+            lineas={laser}
+            onChange={setLaser}
+            onTotal={(t) => setForm((f) => ({ ...f, total: t }))}
+          />
+        )}
 
         <ProductosDelPedido orderId={order?.id} valor={inventario} onChange={setInventario} />
 
