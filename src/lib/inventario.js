@@ -1,4 +1,5 @@
 import { supabase } from './supabaseClient'
+import { esPorArea, formatoArea } from './laser'
 
 // Inventario (supabase/migracion_2026-12_paso10_inventario.sql).
 // La existencia SOLO cambia con movimientos: entrada, salida, ajuste o
@@ -16,11 +17,21 @@ export const TIPOS_MOVIMIENTO = {
   devolucion: { nombre: 'Devolución', color: 'text-violet-300' },
 }
 
+// Columnas del paso 14 (corte láser). Si ese paso no está, se piden las de antes.
+const COLS_BASE = 'id, nombre, unidad, existencia, minimo, costo, activo, updated_at'
+const COLS_AREA = ', por_area, lamina_ancho, lamina_alto, precio_cm2, corte_pieza, corte_cm2'
+const faltaColumna = (error) => !!error && ['42703', 'PGRST204'].includes(error.code)
+
 export async function listarProductos({ soloActivos = false } = {}) {
-  let q = supabase.from('productos').select('id, nombre, unidad, existencia, minimo, costo, activo, updated_at').order('nombre')
-  if (soloActivos) q = q.eq('activo', true)
-  const { data, error } = await q
-  return { productos: data ?? [], error, sinInventario: faltaMigracion(error) }
+  const pedir = (cols) => {
+    let q = supabase.from('productos').select(cols).order('nombre')
+    if (soloActivos) q = q.eq('activo', true)
+    return q
+  }
+  let { data, error } = await pedir(COLS_BASE + COLS_AREA)
+  let conArea = !error
+  if (faltaColumna(error)) { ({ data, error } = await pedir(COLS_BASE)); conArea = false }
+  return { productos: data ?? [], error, sinInventario: faltaMigracion(error), conArea }
 }
 
 // ¿Está por acabarse? (el mínimo 0 significa "no avisar").
@@ -40,7 +51,12 @@ export function prepararSalidas(elegidos, productos) {
     const p = productos.find((x) => x.id === producto_id)
     if (!p) return { items: [], error: 'Uno de los productos ya no está disponible. Vuelve a elegirlo.' }
     if (cantidad > p.existencia) {
-      return { items: [], error: `No hay suficiente "${p.nombre}": quedan ${p.existencia}, pediste ${cantidad}.` }
+      return {
+        items: [],
+        error: esPorArea(p)
+          ? `No hay suficiente "${p.nombre}": quedan ${formatoArea(p.existencia, p)}, se necesitan ${formatoArea(cantidad, p)}.`
+          : `No hay suficiente "${p.nombre}": quedan ${p.existencia}, pediste ${cantidad}.`,
+      }
     }
     items.push({ producto_id, cantidad, nombre: p.nombre })
   }
@@ -70,7 +86,10 @@ export function usoPorProducto(movimientos) {
   const porId = new Map()
   for (const m of movimientos ?? []) {
     if (m.tipo !== 'salida' && m.tipo !== 'devolucion') continue
-    const actual = porId.get(m.producto_id) ?? { producto_id: m.producto_id, nombre: m.productos?.nombre ?? 'Producto', unidad: m.productos?.unidad ?? '', cantidad: 0 }
+    const actual = porId.get(m.producto_id) ?? {
+      producto_id: m.producto_id, nombre: m.productos?.nombre ?? 'Producto', unidad: m.productos?.unidad ?? '', cantidad: 0,
+      por_area: m.productos?.por_area, lamina_ancho: m.productos?.lamina_ancho, lamina_alto: m.productos?.lamina_alto,
+    }
     actual.cantidad += -m.cantidad // salida (−) cuenta como usado; devolución (+) lo resta
     porId.set(m.producto_id, actual)
   }
@@ -78,11 +97,12 @@ export function usoPorProducto(movimientos) {
 }
 
 export async function movimientosDePedido(orderId) {
-  const { data, error } = await supabase
-    .from('inventario_movimientos')
-    .select('id, producto_id, tipo, cantidad, created_at, productos(nombre, unidad)')
+  const pedir = (cols) => supabase.from('inventario_movimientos')
+    .select(`id, producto_id, tipo, cantidad, created_at, productos(${cols})`)
     .eq('order_id', orderId)
     .order('created_at')
+  let { data, error } = await pedir('nombre, unidad, por_area, lamina_ancho, lamina_alto')
+  if (faltaColumna(error)) ({ data, error } = await pedir('nombre, unidad'))
   return { movimientos: data ?? [], error, sinInventario: faltaMigracion(error) }
 }
 
@@ -115,7 +135,9 @@ export async function devolverUso(orderId, uso, { conPedido = true, nota = 'Devu
   return { error }
 }
 
-export const textoUso = (uso) => uso.map((u) => `${u.nombre} × ${u.cantidad}`).join(', ')
+// "Mug blanco × 2" o "Acrílico 4 mm: 1.800 cm²"
+export const formatoUso = (u) => esPorArea(u) ? `${u.nombre}: ${formatoArea(u.cantidad, u)}` : `${u.nombre} × ${u.cantidad}`
+export const textoUso = (uso) => uso.map(formatoUso).join(', ')
 
 // Lo que usó un pedido (vacío si el inventario no está activado).
 export async function usoDePedido(orderId) {

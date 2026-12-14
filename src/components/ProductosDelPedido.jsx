@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
-import { listarProductos, movimientosDePedido, usoPorProducto, cantidadConUnidad } from '../lib/inventario'
+import { listarProductos, movimientosDePedido, usoPorProducto, cantidadConUnidad, formatoUso } from '../lib/inventario'
+import { esPorArea } from '../lib/laser'
 
 // Sección del formulario de pedido: qué productos del inventario se usan
 // (mugs, cajas…). Se descuentan al guardar el pedido. Si el inventario no
@@ -21,7 +22,9 @@ export default function ProductosDelPedido({ orderId, valor, onChange }) {
     return () => { vigente = false }
   }, [orderId])
 
-  if (!listo || (productos.length === 0 && usados.length === 0)) return null
+  // Los materiales por área (acrílico…) van por la calculadora de corte láser.
+  const porUnidad = productos.filter((p) => !esPorArea(p))
+  if (!listo || (porUnidad.length === 0 && usados.length === 0)) return null
 
   const elegidoDe = (id) => elegidos.filter((e) => e.producto_id === id).reduce((s, e) => s + e.cantidad, 0)
   const actual = productos.find((p) => p.id === eleccion.producto_id)
@@ -42,7 +45,7 @@ export default function ProductosDelPedido({ orderId, valor, onChange }) {
 
       {usados.length > 0 && (
         <div className="mb-3 text-sm text-slate-400">
-          Ya descontado: {usados.map((u) => `${u.nombre} × ${u.cantidad}`).join(' · ')}
+          Ya descontado: {usados.map(formatoUso).join(' · ')}
           <div className="text-xs text-slate-500">Para devolver algo, caja lo hace desde 👁️ Ver del pedido.</div>
         </div>
       )}
@@ -69,7 +72,7 @@ export default function ProductosDelPedido({ orderId, valor, onChange }) {
           className="flex-1 min-w-[180px] px-3 py-2 rounded-lg bg-panel-bg border border-panel-border outline-none focus:border-panel-orange"
         >
           <option value="">Elige un producto...</option>
-          {productos.map((p) => {
+          {porUnidad.map((p) => {
             const quedan = p.existencia - elegidoDe(p.id)
             return <option key={p.id} value={p.id} disabled={quedan <= 0}>{p.nombre} — {quedan <= 0 ? 'agotado' : `quedan ${quedan}`}</option>
           })}
