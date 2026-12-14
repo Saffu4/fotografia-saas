@@ -154,3 +154,22 @@ describe('abonos en el recibo sin repetir', () => {
     expect(h).toContain('>Abonado<')
   })
 })
+
+import { telefonoValido, esMostrador } from '../clientes'
+describe('clientes: teléfono real y mostrador', () => {
+  it('teléfono válido', () => {
+    expect(telefonoValido('3001234567')).toBe(true)
+    expect(telefonoValido('300 123 4567')).toBe(true)
+    expect(telefonoValido('8851234')).toBe(true)
+    expect(telefonoValido('000000')).toBe(false)
+    expect(telefonoValido('0000000000')).toBe(false)
+    expect(telefonoValido('56789')).toBe(false)
+    expect(telefonoValido('')).toBe(false)
+    expect(telefonoValido(null)).toBe(false)
+  })
+  it('mostrador', () => {
+    expect(esMostrador({ es_mostrador: true })).toBe(true)
+    expect(esMostrador({})).toBe(false)
+    expect(esMostrador(null)).toBe(false)
+  })
+})

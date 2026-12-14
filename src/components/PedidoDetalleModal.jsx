@@ -287,7 +287,10 @@ export default function PedidoDetalleModal({ orderId, onClose, onChanged, tabIni
           <div className="space-y-2">
             <div>
               <div className="text-slate-400">Información del Cliente</div>
-              <div className="font-medium">{client?.name ?? '—'} <TipoClienteBadge tipo={tiposCliente.tipoDe(client?.tipo_cliente_id)} /></div>
+              <div className="font-medium">{client?.name ?? '—'} <TipoClienteBadge tipo={tiposCliente.tipoDe(client?.tipo_cliente_id)} />{client?.es_mostrador && <span className="ml-1 rounded-full bg-amber-500/15 px-2 py-0.5 text-xs text-amber-200">🧾 Mostrador</span>}</div>
+              {client?.es_mostrador && Number(order.balance) > 0 && order.status !== 'Cancelado' && (
+                <p className="mt-1 text-xs text-amber-300">Cliente de mostrador con saldo: cóbralo completo hoy o cambia el cliente por el real (✏️ Editar).</p>
+              )}
               <div className="text-slate-300">{client?.phone ?? '—'}</div>
             </div>
             <div>

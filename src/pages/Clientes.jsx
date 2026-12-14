@@ -10,8 +10,9 @@ import { avisar, confirmar } from '../components/Avisos'
 import { useRol } from '../lib/rol'
 import { useTiposCliente } from '../lib/descuentos'
 import TipoClienteBadge from '../components/TipoClienteBadge'
+import { telefonoValido, esMostrador } from '../lib/clientes'
 
-const emptyForm = { name: '', phone: '', address: '', tipo_cliente_id: '' }
+const emptyForm = { name: '', phone: '', address: '', tipo_cliente_id: '', es_mostrador: false }
 const PAGE_SIZE = 10
 
 async function buscarDuplicado({ name, phone }, excluirId) {
@@ -29,10 +30,11 @@ async function buscarDuplicado({ name, phone }, excluirId) {
 
 export default function Clientes() {
   const { user } = useAuth()
-  const { puedeCobrar } = useRol()
+  const { puedeCobrar, esAdmin } = useRol()
   const tiposCliente = useTiposCliente() // precios especiales (paso 11)
   const puedeAsignarTipo = puedeCobrar && tiposCliente.activo
   const [clients, setClients] = useState([])
+  const hayMostrador = clients.some((c) => 'es_mostrador' in c) // paso 16
   const [loading, setLoading] = useState(true)
   const [search, setSearch] = useState('')
   const [modalOpen, setModalOpen] = useState(false)
@@ -79,7 +81,7 @@ export default function Clientes() {
 
   function openEdit(client) {
     setEditing(client)
-    setForm({ name: client.name, phone: client.phone ?? '', address: client.address ?? '', tipo_cliente_id: client.tipo_cliente_id ?? '' })
+    setForm({ name: client.name, phone: client.phone ?? '', address: client.address ?? '', tipo_cliente_id: client.tipo_cliente_id ?? '', es_mostrador: !!client.es_mostrador })
     setModalOpen(true)
   }
 
@@ -88,6 +90,13 @@ export default function Clientes() {
     const datos = { name: form.name.trim().replace(/\s+/g, ' '), phone: form.phone.replace(/\D/g, ''), address: form.address.trim() }
     // Solo caja y el administrador asignan el tipo (la base también lo exige).
     if (puedeAsignarTipo) datos.tipo_cliente_id = form.tipo_cliente_id || null
+    // Solo el administrador marca un cliente como "de mostrador" (comodín).
+    if (hayMostrador && esAdmin) datos.es_mostrador = !!form.es_mostrador
+    // Teléfono real obligatorio en clientes nuevos (o si se cambia), salvo mostrador.
+    const cambioTelefono = !editing || datos.phone !== (editing.phone ?? '').replace(/\D/g, '')
+    if (cambioTelefono && !form.es_mostrador && !telefonoValido(datos.phone)) {
+      return avisar('Escribe el teléfono real del cliente (10 dígitos, ej. 3001234567).', 'error')
+    }
     if (datos.phone && datos.phone.length !== 10) {
       return avisar('El teléfono debe tener 10 dígitos (ej. 3001234567).', 'error')
     }
@@ -153,7 +162,7 @@ export default function Clientes() {
           {clients.map((c) => (
             <div key={c.id} className="py-3 flex items-start justify-between gap-3">
               <div className="min-w-0 text-sm">
-                <div className="font-medium">{c.name} <TipoClienteBadge tipo={tiposCliente.tipoDe(c.tipo_cliente_id)} /></div>
+                <div className="font-medium">{c.name} <TipoClienteBadge tipo={tiposCliente.tipoDe(c.tipo_cliente_id)} />{esMostrador(c) && <span className="ml-1 rounded-full bg-amber-500/15 px-2 py-0.5 text-xs text-amber-200">🧾 Mostrador</span>}</div>
                 {c.phone && <a href={`tel:${c.phone}`} className="text-slate-300 block">{c.phone}</a>}
                 {c.address && <div className="text-slate-400 text-xs truncate">{c.address}</div>}
               </div>
@@ -188,6 +197,7 @@ export default function Clientes() {
                 <td className="py-3 font-medium">
                   <button onClick={() => setHistorial(c)} className="hover:text-panel-orange text-left">{c.name}</button>
                   <TipoClienteBadge tipo={tiposCliente.tipoDe(c.tipo_cliente_id)} className="ml-2" />
+                  {esMostrador(c) && <span className="ml-2 rounded-full bg-amber-500/15 px-2 py-0.5 text-xs text-amber-200">🧾 Mostrador</span>}
                 </td>
                 <td className="py-3 text-slate-300">{c.phone || '—'}</td>
                 <td className="py-3 text-slate-300">{c.address || '—'}</td>
@@ -254,6 +264,12 @@ export default function Clientes() {
               className="w-full mb-6 px-3 py-2 rounded-lg bg-panel-bg border border-panel-border outline-none focus:border-panel-orange"
             />
 
+            {hayMostrador && esAdmin && (
+              <label className="flex items-start gap-2 mb-6 -mt-3 text-sm text-slate-300">
+                <input type="checkbox" className="mt-1" checked={form.es_mostrador} onChange={(e) => setForm({ ...form, es_mostrador: e.target.checked })} />
+                <span>🧾 Cliente de mostrador (comodín, ej. DOCUMENTO). Solo para trabajos que se pagan completos; no necesita teléfono.</span>
+              </label>
+            )}
             {puedeAsignarTipo && (
               <>
                 <label className="block text-sm mb-1 text-slate-300">Tipo de cliente <span className="text-slate-500">(precios especiales)</span></label>

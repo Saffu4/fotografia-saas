@@ -101,6 +101,7 @@ export default function Cuadre() {
   async function cerrar() {
     if (contado === '') return avisar('Escribe cuánto efectivo contaste en el cajón.', 'error')
     if (sinMedio.length) return avisar(`Hay ${sinMedio.length} abono(s) sin medio de pago: márcalos primero.`, 'error')
+    if ((r.mostrador_con_saldo ?? []).length) return avisar(`Hay pedidos de cliente de mostrador con saldo (${r.mostrador_con_saldo.map((m) => '#' + m.order_number).join(', ')}): cóbralos completos o pon el cliente real.`, 'error')
     if (diferencia !== 0 && !nota.trim()) return avisar(`${diferencia < 0 ? 'Faltan' : 'Sobran'} ${pesos(Math.abs(diferencia))}: escribe una nota explicando por qué.`, 'error')
     const pendientes = transferencias.filter((p) => !p.verificado_en).length
     const texto = [
@@ -203,6 +204,12 @@ export default function Cuadre() {
                   <input value={nota} maxLength={300} onChange={(e) => setNota(e.target.value)} placeholder="¿Por qué? (obligatorio si no cuadra)" className={`${campo} w-full text-sm`} />
                 )}
                 {sinMedio.length > 0 && <p className="text-xs text-amber-300">Hay {sinMedio.length} abono(s) sin medio de pago: márcalos abajo antes de cerrar.</p>}
+                {(r.mostrador_con_saldo ?? []).length > 0 && (
+                  <p className="text-xs text-amber-300">
+                    🧾 Pedidos de cliente de mostrador con saldo: {r.mostrador_con_saldo.map((m) => `#${m.order_number} (${pesos(m.balance)})`).join(', ')}.
+                    Cóbralos completos o cambia el cliente por el real antes de cerrar.
+                  </p>
+                )}
                 <button onClick={cerrar} disabled={ocupado} className="w-full px-4 py-2.5 rounded-lg bg-panel-orange font-semibold hover:bg-orange-600 disabled:opacity-50">Cerrar caja</button>
               </div>
             )}
