@@ -6,6 +6,7 @@ import { COLORES } from '../lib/constantes'
 import { cargarOpciones } from '../lib/opciones'
 import { avisar, confirmar } from '../components/Avisos'
 import TiposClienteConfig from '../components/TiposClienteConfig'
+import BaseCajaConfig from '../components/BaseCajaConfig'
 
 // Configuración (solo admin): tipos de trabajo/categorías y trabajadores.
 // Se guardan en la tabla opciones (supabase/migracion_2026-12_paso5_opciones.sql).
@@ -238,6 +239,7 @@ export default function Configuracion() {
             <Seccion key={s.tipo} seccion={s} filas={filas.filter((f) => f.tipo === s.tipo)} alCambiar={cargar} />
           ))}
           <TiposClienteConfig />
+          <BaseCajaConfig />
         </div>
       )}
     </Layout>
