@@ -16,6 +16,7 @@ const Reportes = lazy(() => import('./pages/Reportes'))
 const Caja = lazy(() => import('./pages/Caja'))
 const Configuracion = lazy(() => import('./pages/Configuracion'))
 const Inventario = lazy(() => import('./pages/Inventario'))
+const Cuadre = lazy(() => import('./pages/Cuadre'))
 
 const cargandoVista = <div className="min-h-screen flex items-center justify-center bg-panel-bg text-slate-400">Cargando...</div>
 
@@ -54,6 +55,7 @@ export default function App() {
       <Route path="/caja" element={<ProtectedRoute><Caja /></ProtectedRoute>} />
       <Route path="/clientes" element={<ProtectedRoute><Clientes /></ProtectedRoute>} />
       <Route path="/pedidos" element={<ProtectedRoute><Pedidos /></ProtectedRoute>} />
+      <Route path="/cuadre" element={<ProtectedRoute><Cuadre /></ProtectedRoute>} />
       <Route path="/inventario" element={<ProtectedRoute><Inventario /></ProtectedRoute>} />
       <Route path="/agenda" element={<ProtectedRoute><Agenda /></ProtectedRoute>} />
       <Route path="/reportes" element={<ProtectedRoute><AdminRoute><Reportes /></AdminRoute></ProtectedRoute>} />

@@ -166,5 +166,8 @@ duplicar datos):
     puede borrar productos (si ya se usaron en pedidos, se desactivan).
 16. `supabase/migracion_2026-12_paso14_corte_laser.sql` — corte láser: materiales
     en láminas descontados por área (cm²) y tarifa estándar por material.
+17. `supabase/migracion_2026-12_paso15_cuadre_caja.sql` — cuadre de caja diario:
+    base fija, salidas de efectivo, transferencias verificadas, cierre que
+    bloquea el día (solo el administrador lo reabre) y exportar a Excel.
 
 Para una base nueva: `schema.sql` y después todas las migraciones en orden.

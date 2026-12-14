@@ -4,6 +4,7 @@ import { useRol, NOMBRE_ROL } from '../lib/rol'
 
 const links = [
   { to: '/caja', label: 'Caja', labelSinCobro: 'Entregas', icon: '💵' },
+  { to: '/cuadre', label: 'Cuadre de caja', icon: '🧮', soloCobro: true },
   { to: '/clientes', label: 'Clientes', icon: '👥' },
   { to: '/pedidos', label: 'Pedidos', icon: '🧾' },
   { to: '/agenda', label: 'Agenda', icon: '📅' },
@@ -42,7 +43,7 @@ export default function Sidebar({ open = false, onClose = () => {} }) {
       </div>
 
       <nav className="flex-1 py-4">
-        {links.filter((l) => !l.soloAdmin || esAdmin).map((l) => (
+        {links.filter((l) => (!l.soloAdmin || esAdmin) && (!l.soloCobro || puedeCobrar)).map((l) => (
           <NavLink
             key={l.to}
             to={l.to}
