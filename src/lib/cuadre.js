@@ -35,13 +35,15 @@ export const faltaCuadre = (error) => !!error && SIN_MIGRACION.includes(error.co
 // Todo lo de un día: resumen, cierre (si lo hay), abonos y salidas.
 export async function cargarDia(fecha) {
   const { desde, hasta } = rangoDia(fecha)
-  const [res, cierre, pagos, salidas] = await Promise.all([
+  const [res, cierre, pagos, salidas, cambios] = await Promise.all([
     supabase.rpc('resumen_caja', { p_fecha: fecha }),
     supabase.from('cierres_caja').select('*').eq('fecha', fecha).maybeSingle(),
     supabase.from('payments')
       .select('id, amount, payment_date, created_at, medio, medio_detalle, verificado_en, orders(order_number, clients(name))')
       .gte('payment_date', desde).lt('payment_date', hasta).order('payment_date'),
     supabase.from('caja_salidas').select('id, fecha, tipo, monto, concepto').gte('fecha', desde).lt('fecha', hasta).order('fecha'),
+    // Paso 17: abonos arreglados después de cerrar. Si falta la migración, no hay lista.
+    supabase.from('caja_cambios_cerrado').select('*').eq('fecha', fecha).order('hecho_en'),
   ])
   const error = res.error || cierre.error || pagos.error || salidas.error
   return {
@@ -51,8 +53,19 @@ export async function cargarDia(fecha) {
     cierre: cierre.data ?? null,
     pagos: pagos.data ?? [],
     salidas: salidas.data ?? [],
+    cambios: cambios.error ? [] : cambios.data ?? [],
   }
 }
+
+// Cambios hechos a un día cerrado después de su último cierre (si se reabrió
+// y se volvió a cerrar, los anteriores ya quedaron dentro del nuevo cierre).
+export function cambiosDespuesDelCierre(cambios, cierre) {
+  if (!cierre) return []
+  const desde = new Date(cierre.cerrado_en).getTime()
+  return (cambios ?? []).filter((c) => new Date(c.hecho_en).getTime() > desde)
+}
+
+export const efectoEfectivo = (cambios) => (cambios ?? []).reduce((t, c) => t + Number(c.efecto_efectivo || 0), 0)
 
 // Efectivo que debería haber en el cajón.
 export function esperado(resumen) {

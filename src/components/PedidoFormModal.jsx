@@ -19,8 +19,9 @@ import { medioActivo, datosMedio } from '../lib/pagos'
 
 export default function PedidoFormModal({ order, inicial, onClose, onSaved }) {
   const { user } = useAuth()
-  // Empleados y operador no cobran: el abono se registra en caja y el total
-  // no se cambia después de crear el pedido (la base de datos también lo exige).
+  // Empleados y operador no cobran: el abono se registra en caja. Al editar
+  // pueden subir el total (el cliente agregó trabajos), pero no bajarlo
+  // (paso 17; la base de datos también lo exige).
   const { puedeCobrar, esOperador } = useRol()
   const [saving, setSaving] = useState(false)
   // Productos del inventario que se usan en este pedido (se descuentan al guardar).
@@ -59,7 +60,8 @@ export default function PedidoFormModal({ order, inicial, onClose, onSaved }) {
         client_id: order.client_id ?? '',
         date: order.date,
         work_type: nombreCanonico(order.work_type),
-        total: valorNormal(order),
+        // Quien no cobra edita el total a pagar (no maneja descuentos).
+        total: puedeCobrar ? valorNormal(order) : Number(order.total || 0),
         descuento: Number(order.descuento || 0) || '',
         descuento_motivo: order.descuento_motivo ?? '',
         advance: order.advance ?? 0,
@@ -70,7 +72,7 @@ export default function PedidoFormModal({ order, inicial, onClose, onSaved }) {
     } else {
       siguienteNumeroPedido().then((n) => setForm((f) => ({ ...f, order_number: n })))
     }
-  }, [order])
+  }, [order, puedeCobrar])
 
   // Tipo del cliente elegido (Mayorista, Colegio…) para sugerir su descuento.
   useEffect(() => {
@@ -86,8 +88,7 @@ export default function PedidoFormModal({ order, inicial, onClose, onSaved }) {
 
   // Al editar, el abonado sale de la tabla de pagos (no se edita aquí).
   const abonado = order ? Number(order.advance || 0) : aPesosNumero(form.advance)
-  // Quien no cobra no cambia el total al editar: se muestra el que tiene el pedido.
-  const aPagar = order && !puedeCobrar ? Number(order.total || 0) : Math.max(0, aPesosNumero(form.total) - descuento)
+  const aPagar = Math.max(0, aPesosNumero(form.total) - descuento)
   const balance = Math.max(0, aPagar - abonado)
 
   async function handleSubmit(e) {
@@ -96,6 +97,9 @@ export default function PedidoFormModal({ order, inicial, onClose, onSaved }) {
     const abonoInicial = puedeCobrar ? aPesosNumero(form.advance) : 0
     if (!order && aPesosNumero(form.total) <= 0) {
       return avisar('Escribe el total del pedido (mayor que $0).', 'error')
+    }
+    if (order && !puedeCobrar && aPesosNumero(form.total) < Number(order.total || 0)) {
+      return avisar(`Solo caja o el administrador pueden bajar el total (está en ${pesos(order.total)}). Puedes subirlo si el cliente agrega trabajos.`, 'error')
     }
     if (conDescuento) {
       const errDesc = validarDescuento({ subtotal: aPesosNumero(form.total), descuento, motivo: form.descuento_motivo, abonado: order ? abonado : 0 })
@@ -143,8 +147,9 @@ export default function PedidoFormModal({ order, inicial, onClose, onSaved }) {
       payload.descuento_motivo = descuento > 0 ? form.descuento_motivo.trim() : null
       payload.total = aPagar
     }
-    // Quien no cobra no envía el total al editar (la base no le deja cambiarlo).
-    if (order && !puedeCobrar) delete payload.total
+    // Quien no cobra solo envía el total si lo cambió (sin el paso 17 la base
+    // no le deja cambiarlo, y así no falla al editar otros datos).
+    if (order && !puedeCobrar && aPesosNumero(form.total) === Number(order.total || 0)) delete payload.total
 
     // El abono NO se guarda directo en orders.advance: se registra como un
     // pago en la tabla payments. Antes se guardaba directo y, al registrar el
@@ -264,18 +269,19 @@ export default function PedidoFormModal({ order, inicial, onClose, onSaved }) {
 
         <div>
           <label className="block text-sm mb-1 text-slate-300">{conDescuento ? 'Valor normal *' : 'Total *'}</label>
-          {order && !puedeCobrar ? (
-            <>
-              <div className="px-3 py-2 text-slate-200">{pesos(order.total)}{tieneDescuento(order) && <span className="ml-2 text-xs text-violet-300">(con descuento de {pesos(order.descuento)})</span>}</div>
-              <p className="text-xs text-slate-500">Solo caja o el administrador cambian el total.</p>
-            </>
-          ) : (
           <CampoDinero
             required
             value={form.total}
             onChange={(v) => setForm((f) => ({ ...f, total: v }))}
             className="py-2 rounded-lg bg-panel-bg border border-panel-border outline-none focus:border-panel-orange"
           />
+          {order && !puedeCobrar && (
+            <p className="mt-1 text-xs text-slate-500">
+              {aPesosNumero(form.total) > Number(order.total || 0)
+                ? `Sube ${pesos(aPesosNumero(form.total) - Number(order.total || 0))}: el cliente paga la diferencia en caja.`
+                : 'Si el cliente agrega trabajos, sube el total. Para bajarlo, caja.'}
+              {tieneDescuento(order) && <span className="ml-1 text-violet-300">(ya tiene descuento de {pesos(order.descuento)})</span>}
+            </p>
           )}
         </div>
         <div>
