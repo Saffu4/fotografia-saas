@@ -14,6 +14,7 @@ import CorteLaser, { resumenLaser } from './CorteLaser'
 import { prepararSalidas, descontarParaPedido, mensajeInventario, usoDePedido, devolverUso, textoUso } from '../lib/inventario'
 import { useTiposCliente, descuentoSugerido, motivoDeTipo, validarDescuento, valorNormal, formatoPct, tieneDescuento } from '../lib/descuentos'
 import TipoClienteBadge from './TipoClienteBadge'
+import { AVISO_MOSTRADOR } from '../lib/clientes'
 import MedioPago from './MedioPago'
 import { medioActivo, datosMedio } from '../lib/pagos'
 
@@ -83,6 +84,15 @@ export default function PedidoFormModal({ order, inicial, onClose, onSaved }) {
     return () => { vigente = false }
   }, [form.client_id, tiposCliente.activo])
   const tipoCliente = tiposCliente.tipoDe(tipoClienteId)
+  // ¿Es un cliente de mostrador (comodín)? (paso 16; sin esa migración, no).
+  const [clienteMostrador, setClienteMostrador] = useState(false)
+  useEffect(() => {
+    if (!form.client_id) return setClienteMostrador(false)
+    let vigente = true
+    supabase.from('clients').select('es_mostrador').eq('id', form.client_id).single()
+      .then(({ data, error }) => vigente && setClienteMostrador(!error && !!data?.es_mostrador))
+    return () => { vigente = false }
+  }, [form.client_id])
   const descuento = conDescuento ? aPesosNumero(form.descuento) : 0
   const sugerido = tipoCliente ? descuentoSugerido(aPesosNumero(form.total), tipoCliente.descuento_pct) : 0
 
@@ -239,6 +249,9 @@ export default function PedidoFormModal({ order, inicial, onClose, onSaved }) {
         <div className="col-span-full">
           <label className="block text-sm mb-1 text-slate-300">Cliente *</label>
           <ClientePicker required value={form.client_id} onChange={(id) => setForm((f) => ({ ...f, client_id: id }))} />
+          {clienteMostrador && (
+            <p className="mt-1.5 rounded-md bg-amber-500/10 border border-amber-500/30 px-2.5 py-1.5 text-xs text-amber-200">🧾 {AVISO_MOSTRADOR}</p>
+          )}
           {tipoCliente && (
             <div className="mt-1.5 text-xs text-slate-400">
               <TipoClienteBadge tipo={tipoCliente} />

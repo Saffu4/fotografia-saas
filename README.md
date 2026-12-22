@@ -169,5 +169,7 @@ duplicar datos):
 17. `supabase/migracion_2026-12_paso15_cuadre_caja.sql` — cuadre de caja diario:
     base fija, salidas de efectivo, transferencias verificadas, cierre que
     bloquea el día (solo el administrador lo reabre) y exportar a Excel.
+18. `supabase/migracion_2026-12_paso16_cliente_mostrador.sql` — cliente de mostrador
+    (comodín) solo si paga completo; teléfono real en clientes nuevos.
 
 Para una base nueva: `schema.sql` y después todas las migraciones en orden.

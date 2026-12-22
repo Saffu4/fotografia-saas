@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { supabase } from '../lib/supabaseClient'
+import { telefonoValido } from '../lib/clientes'
 import { useAuth } from '../lib/useAuth'
 import { limpiarBusqueda, useDebounce } from '../lib/utilidades'
 import { buscarClientes } from '../lib/datos'
@@ -58,6 +59,9 @@ export default function ClientePicker({ value, onChange, required = false }) {
 
   async function crear() {
     if (!nuevo.name.trim()) return
+    if (!telefonoValido(nuevo.phone)) {
+      return avisar('Escribe el teléfono real del cliente (mínimo 7 números). Si el trabajo se paga completo ya, usa el Cliente de mostrador (ej. DOCUMENTO).', 'error')
+    }
     const { data, error } = await supabase
       .from('clients')
       .insert({ name: nuevo.name.trim(), phone: nuevo.phone.replace(/\D/g, ''), user_id: user.id })
