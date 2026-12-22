@@ -94,7 +94,9 @@ export default function PedidoFormModal({ order, inicial, onClose, onSaved }) {
   async function handleSubmit(e) {
     e.preventDefault()
     if (!form.client_id) return avisar('Elige un cliente.', 'error')
-    const abonoInicial = puedeCobrar ? aPesosNumero(form.advance) : 0
+    // Solo al crear hay abono inicial. Al editar, form.advance es lo ya abonado
+    // (no es un pago nuevo) y no debe pedir medio de pago.
+    const abonoInicial = !order && puedeCobrar ? aPesosNumero(form.advance) : 0
     if (!order && aPesosNumero(form.total) <= 0) {
       return avisar('Escribe el total del pedido (mayor que $0).', 'error')
     }
