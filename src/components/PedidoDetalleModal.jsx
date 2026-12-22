@@ -33,6 +33,7 @@ export default function PedidoDetalleModal({ orderId, onClose, onChanged, tabIni
   // Fecha real del pago: hoy por defecto; una pasada para abonos que estaban en papel.
   const [fechaPago, setFechaPago] = useState(() => fechaLocalInput(new Date()))
   const [editandoFecha, setEditandoFecha] = useState(null) // { id, valor }
+  const [editandoMonto, setEditandoMonto] = useState(null) // { id, valor }
   // Medio de pago del abono (paso 12). Sin la migración no se pide.
   const [hayMedio, setHayMedio] = useState(false)
   const [medio, setMedio] = useState({ medio: '', detalle: '' })
@@ -135,6 +136,25 @@ export default function PedidoDetalleModal({ orderId, onClose, onChanged, tabIni
     if (error) return avisar('Error: ' + error.message, 'error')
     setEditandoFecha(null)
     avisar('Fecha del abono corregida')
+    await loadAll()
+    onChanged()
+  }
+
+  // Corregir el valor de un abono (también de un día con la caja cerrada:
+  // la base lo anota en el cuadre de ese día).
+  async function guardarMonto(p) {
+    const amount = aPesosNumero(editandoMonto.valor)
+    if (!(amount > 0)) return avisar('El abono debe ser mayor que $0.', 'error')
+    if (amount === Number(p.amount)) return setEditandoMonto(null)
+    setSaving(true)
+    const { error } = await supabase.from('payments').update({ amount }).eq('id', p.id)
+    if (error) { setSaving(false); return avisar('Error: ' + error.message, 'error') }
+    const { error: errSaldo } = await recalcularSaldo(orderId)
+    setSaving(false)
+    if (errSaldo) avisar('El abono se corrigió, pero no se pudo actualizar el saldo: ' + errSaldo.message, 'error')
+    else avisar(`Abono corregido: ${pesos(p.amount)} → ${pesos(amount)}`)
+    setEditandoMonto(null)
+    setUltimoAbono(null)
     await loadAll()
     onChanged()
   }
@@ -502,7 +522,27 @@ export default function PedidoDetalleModal({ orderId, onClose, onChanged, tabIni
                     {Object.entries(MEDIOS).map(([k, m]) => <option key={k} value={k}>{m.icono} {k === p.medio ? textoMedio(p) : m.nombre}</option>)}
                   </select>
                 ) : p.medio ? <span className="text-xs text-slate-400">{MEDIOS[p.medio]?.icono} {textoMedio(p)}</span> : null)}
-                <span className="font-medium">{pesos(p.amount)}</span>
+                {editandoMonto?.id === p.id ? (
+                  <span className="flex items-center gap-1.5">
+                    <span className="w-28">
+                      <CampoDinero
+                        value={editandoMonto.valor}
+                        onChange={(v) => setEditandoMonto({ id: p.id, valor: v })}
+                        className="py-1 rounded-md bg-panel-bg border border-panel-border text-sm outline-none focus:border-panel-orange"
+                      />
+                    </span>
+                    <button type="button" disabled={saving} onClick={() => guardarMonto(p)} className="text-xs text-panel-orange hover:underline">Guardar</button>
+                    <button type="button" onClick={() => setEditandoMonto(null)} className="text-xs text-slate-400 hover:underline">Cancelar</button>
+                  </span>
+                ) : puedeCobrar ? (
+                  <button
+                    type="button" onClick={() => setEditandoMonto({ id: p.id, valor: Number(p.amount) })}
+                    title="Corregir el valor del abono" aria-label={`Corregir el valor del abono de ${pesos(p.amount)}`}
+                    className="font-medium hover:text-panel-orange hover:underline decoration-dotted"
+                  >
+                    {pesos(p.amount)}
+                  </button>
+                ) : <span className="font-medium">{pesos(p.amount)}</span>}
                 {puedeCobrar && <button
                   type="button" disabled={saving} onClick={() => handleDeletePayment(p)}
                   title="Eliminar abono" aria-label="Eliminar abono"

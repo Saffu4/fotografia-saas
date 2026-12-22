@@ -8,7 +8,7 @@ import { pesos, aPesosNumero } from '../lib/utilidades'
 import { MEDIOS } from '../lib/pagos'
 import {
   TIPOS_SALIDA, hoyBogota, sumarDias, fechaLarga, cargarDia, esperado, historialCierres,
-  filasContables, csvContable, movimientosRango, descargarTexto,
+  filasContables, csvContable, movimientosRango, descargarTexto, cambiosDespuesDelCierre, efectoEfectivo,
 } from '../lib/cuadre'
 
 // Cuadre de caja diario (caja y administrador).
@@ -24,6 +24,37 @@ function Fila({ etiqueta, valor, signo, fuerte, color = '' }) {
     <div className={`flex items-center justify-between gap-3 ${fuerte ? 'text-lg font-bold' : 'text-sm'}`}>
       <span className="text-slate-400">{etiqueta}</span>
       <span className={color}>{signo}{pesos(valor)}</span>
+    </div>
+  )
+}
+
+const ACCION = { nuevo: 'Abono agregado', cambio: 'Abono cambiado', borrado: 'Abono borrado' }
+const medioCorto = (m) => (m ? MEDIOS[m]?.nombre ?? m : 'sin medio')
+
+// Abonos arreglados después de cerrar: el cierre guardado no cambia, pero se
+// muestra cuánto se movió el efectivo y cuánto debería haber ahora.
+function CambiosDespues({ cambios, cierre, esperadoAhora }) {
+  const efecto = efectoEfectivo(cambios)
+  return (
+    <div className="mt-2 rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 space-y-2">
+      <div className="text-sm font-semibold text-amber-200">✏️ Cambios después del cierre ({cambios.length})</div>
+      <ul className="space-y-1 text-xs text-slate-300">
+        {cambios.map((c) => (
+          <li key={c.id} className="flex flex-wrap gap-x-2">
+            <span className="text-slate-500 w-14 whitespace-nowrap">{hora(c.hecho_en)}</span>
+            <span>{ACCION[c.accion]}{c.pedido ? ` · #${c.pedido}` : ''}:</span>
+            <span>
+              {c.accion === 'nuevo' ? `${pesos(c.monto_despues)} (${medioCorto(c.medio_despues)})`
+                : c.accion === 'borrado' ? `${pesos(c.monto_antes)} (${medioCorto(c.medio_antes)})`
+                : `${pesos(c.monto_antes)} (${medioCorto(c.medio_antes)}) → ${pesos(c.monto_despues)} (${medioCorto(c.medio_despues)})`}
+            </span>
+          </li>
+        ))}
+      </ul>
+      <div className="text-xs text-slate-300">
+        Efectivo del día: {efecto === 0 ? 'sin cambio' : `${efecto > 0 ? '+' : '−'} ${pesos(Math.abs(efecto))}`}.
+        {' '}Ahora debería haber <b>{pesos(esperadoAhora)}</b> (al cerrar: {pesos(cierre.efectivo_esperado)}).
+      </div>
     </div>
   )
 }
@@ -53,6 +84,7 @@ export default function Cuadre() {
   const esp = esperado(r)
   const nContado = aPesosNumero(contado)
   const diferencia = contado === '' ? null : nContado - esp
+  const cambios = useMemo(() => cambiosDespuesDelCierre(dia?.cambios, cierre), [dia, cierre])
   const efectivo = useMemo(() => (dia?.pagos ?? []).filter((p) => p.medio === 'efectivo'), [dia])
   const transferencias = useMemo(() => (dia?.pagos ?? []).filter((p) => p.medio === 'transferencia'), [dia])
   const sinMedio = useMemo(() => (dia?.pagos ?? []).filter((p) => !p.medio), [dia])
@@ -107,7 +139,7 @@ export default function Cuadre() {
       `Cerrar la caja del ${fechaLarga(fecha)}.`,
       `Esperado ${pesos(esp)} · contado ${pesos(nContado)}${diferencia ? ` · ${diferencia < 0 ? 'faltan' : 'sobran'} ${pesos(Math.abs(diferencia))}` : ' · cuadra exacto'}.`,
       pendientes ? `Ojo: ${pendientes} transferencia(s) sin verificar.` : '',
-      'Después de cerrar ya no se pueden cambiar abonos ni salidas de ese día.',
+      'Después de cerrar, las salidas quedan bloqueadas. Los abonos se pueden arreglar y cada cambio queda anotado.',
     ].filter(Boolean).join('\n')
     if (!(await confirmar(texto, { titulo: 'Cerrar caja', aceptar: 'Cerrar caja' }))) return
     if (await ejecutar(supabase.rpc('cerrar_caja', { p_fecha: fecha, p_contado: nContado, p_nota: nota.trim() || null }), 'Caja cerrada')) {
@@ -185,6 +217,7 @@ export default function Cuadre() {
                 </div>
                 {cierre.nota && <p className="text-sm text-slate-300">📝 {cierre.nota}</p>}
                 <p className="text-xs text-slate-500">Transferencias del día: {pesos(cierre.transferencias)}{cierre.transf_sin_verificar ? ` · ${cierre.transf_sin_verificar} sin verificar al cerrar` : ''}</p>
+                {cambios.length > 0 && <CambiosDespues cambios={cambios} cierre={cierre} esperadoAhora={esp} />}
                 {esAdmin && <button onClick={reabrir} disabled={ocupado} className="mt-1 text-xs text-amber-300 hover:underline">Reabrir este día</button>}
               </div>
             ) : (
