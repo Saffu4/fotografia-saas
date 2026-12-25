@@ -34,8 +34,8 @@ export default function BaseCajaConfig() {
   if (base === false) return null
   return (
     <section className="bg-panel-card border border-panel-border rounded-xl p-4 sm:p-6">
-      <h2 className="font-semibold text-lg">Base de caja</h2>
-      <p className="text-sm text-slate-400 mb-4">El sencillo fijo que queda en el cajón cada día. El cuadre la suma al efectivo esperado.</p>
+      <h2 className="font-semibold text-lg">Base de caja inicial</h2>
+      <p className="text-sm text-slate-400 mb-4">La base de cada día es lo que quedó en el cajón en el cierre anterior. Este valor solo se usa si todavía no hay ningún cierre antes de ese día.</p>
       <form onSubmit={guardar} className="flex gap-2 items-center">
         <div className="w-48">
           <CampoDinero value={valor} onChange={setValor} className="py-2 rounded-lg bg-panel-bg border border-panel-border outline-none focus:border-panel-orange" />

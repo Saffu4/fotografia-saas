@@ -59,6 +59,15 @@ function CambiosDespues({ cambios, cierre, esperadoAhora }) {
   )
 }
 
+const fechaCorta = (f) => `${f.slice(8, 10)}/${f.slice(5, 7)}`
+
+// Paso 18 agrega "queda en caja"; sin esa migración se cierra como antes.
+async function cerrarCaja(args, queda) {
+  const r = await supabase.rpc('cerrar_caja', { ...args, p_queda: queda })
+  if (r.error && ['PGRST202', '42883'].includes(r.error.code)) return supabase.rpc('cerrar_caja', args)
+  return r
+}
+
 export default function Cuadre() {
   const { puedeCobrar, esAdmin, cargando: cargandoRol } = useRol()
   const [fecha, setFecha] = useState(hoyBogota())
@@ -67,6 +76,7 @@ export default function Cuadre() {
   const [ocupado, setOcupado] = useState(false)
   const [salida, setSalida] = useState({ tipo: 'gasto', monto: '', concepto: '' })
   const [contado, setContado] = useState('')
+  const [queda, setQueda] = useState('') // vacío = queda todo lo contado
   const [nota, setNota] = useState('')
   const hoy = hoyBogota()
 
@@ -84,6 +94,10 @@ export default function Cuadre() {
   const esp = esperado(r)
   const nContado = aPesosNumero(contado)
   const diferencia = contado === '' ? null : nContado - esp
+  const nQueda = queda === '' ? nContado : aPesosNumero(queda)
+  const origen = r?.base_origen
+  // Días entre el último cierre y este que nunca se cerraron.
+  const diasSinCerrar = !cierre && origen?.tipo === 'cierre' ? Math.round((new Date(fecha) - new Date(origen.fecha)) / 864e5) - 1 : 0
   const cambios = useMemo(() => cambiosDespuesDelCierre(dia?.cambios, cierre), [dia, cierre])
   const efectivo = useMemo(() => (dia?.pagos ?? []).filter((p) => p.medio === 'efectivo'), [dia])
   const transferencias = useMemo(() => (dia?.pagos ?? []).filter((p) => p.medio === 'transferencia'), [dia])
@@ -134,17 +148,20 @@ export default function Cuadre() {
     if (contado === '') return avisar('Escribe cuánto efectivo contaste en el cajón.', 'error')
     if (sinMedio.length) return avisar(`Hay ${sinMedio.length} abono(s) sin medio de pago: márcalos primero.`, 'error')
     if ((r.mostrador_con_saldo ?? []).length) return avisar(`Hay pedidos de cliente de mostrador con saldo (${r.mostrador_con_saldo.map((m) => '#' + m.order_number).join(', ')}): cóbralos completos o pon el cliente real.`, 'error')
+    if (nQueda < 0 || nQueda > nContado) return avisar('Lo que queda para mañana no puede ser más de lo contado.', 'error')
     if (diferencia !== 0 && !nota.trim()) return avisar(`${diferencia < 0 ? 'Faltan' : 'Sobran'} ${pesos(Math.abs(diferencia))}: escribe una nota explicando por qué.`, 'error')
     const pendientes = transferencias.filter((p) => !p.verificado_en).length
     const texto = [
       `Cerrar la caja del ${fechaLarga(fecha)}.`,
       `Esperado ${pesos(esp)} · contado ${pesos(nContado)}${diferencia ? ` · ${diferencia < 0 ? 'faltan' : 'sobran'} ${pesos(Math.abs(diferencia))}` : ' · cuadra exacto'}.`,
+      `Queda en caja para mañana: ${pesos(nQueda)}${nQueda < nContado ? ` (se retiran ${pesos(nContado - nQueda)})` : ''}.`,
       pendientes ? `Ojo: ${pendientes} transferencia(s) sin verificar.` : '',
       'Después de cerrar, las salidas quedan bloqueadas. Los abonos se pueden arreglar y cada cambio queda anotado.',
     ].filter(Boolean).join('\n')
     if (!(await confirmar(texto, { titulo: 'Cerrar caja', aceptar: 'Cerrar caja' }))) return
-    if (await ejecutar(supabase.rpc('cerrar_caja', { p_fecha: fecha, p_contado: nContado, p_nota: nota.trim() || null }), 'Caja cerrada')) {
-      setContado(''); setNota('')
+    const args = { p_fecha: fecha, p_contado: nContado, p_nota: nota.trim() || null }
+    if (await ejecutar(cerrarCaja(args, nQueda), 'Caja cerrada')) {
+      setContado(''); setNota(''); setQueda('')
     }
   }
 
@@ -197,13 +214,22 @@ export default function Cuadre() {
           <div className="space-y-5 lg:col-span-1">
             <div className={`${tarjeta} space-y-2`}>
               <div className="text-sm font-semibold mb-1">💵 Efectivo en el cajón</div>
-              <Fila etiqueta="Base (sencillo)" valor={cierre ? cierre.base : r.base} />
+              <Fila
+                etiqueta={origen?.tipo === 'cierre' && !cierre ? `Base (quedó el ${fechaCorta(origen.fecha)})` : 'Base (sencillo)'}
+                valor={cierre ? cierre.base : r.base}
+              />
               <Fila etiqueta={`Abonos en efectivo (${efectivo.length})`} valor={cierre ? cierre.efectivo_cobrado : r.efectivo_cobrado} signo="+ " color="text-green-400" />
               <Fila etiqueta="Salidas" valor={cierre ? cierre.salidas : r.salidas} signo="− " color="text-red-300" />
               <div className="border-t border-panel-border pt-2">
                 <Fila etiqueta="Debe haber" valor={cierre ? cierre.efectivo_esperado : esp} fuerte />
               </div>
-              {Number(r.base) === 0 && !cierre && (
+              {diasSinCerrar > 0 && (
+                <p className="text-xs text-amber-300">
+                  El último cierre fue el {fechaCorta(origen.fecha)}: {diasSinCerrar === 1 ? 'hay 1 día' : `hay ${diasSinCerrar} días`} sin cerrar en medio.
+                  Ciérralos en orden para que la base de cada día sea la correcta.
+                </p>
+              )}
+              {Number(r.base) === 0 && !cierre && origen?.tipo !== 'cierre' && (
                 <p className="text-xs text-amber-300">La base está en $0. {esAdmin ? 'Ponla en Configuración → Base de caja.' : 'El administrador la pone en Configuración.'}</p>
               )}
             </div>
@@ -216,6 +242,12 @@ export default function Cuadre() {
                   <span>{Number(cierre.diferencia) === 0 ? 'Cuadró exacto' : Number(cierre.diferencia) < 0 ? 'Faltaron' : 'Sobraron'}</span>
                   <span>{pesos(Math.abs(cierre.diferencia))}</span>
                 </div>
+                {cierre.queda_en_caja != null && (
+                  <Fila
+                    etiqueta={Number(cierre.queda_en_caja) < Number(cierre.efectivo_contado) ? `Quedó para mañana (se retiraron ${pesos(cierre.efectivo_contado - cierre.queda_en_caja)})` : 'Quedó para mañana'}
+                    valor={cierre.queda_en_caja}
+                  />
+                )}
                 {cierre.nota && <p className="text-sm text-slate-300">📝 {cierre.nota}</p>}
                 <p className="text-xs text-slate-500">Transferencias del día: {pesos(cierre.transferencias)}{cierre.transf_sin_verificar ? ` · ${cierre.transf_sin_verificar} sin verificar al cerrar` : ''}</p>
                 {cambios.length > 0 && <CambiosDespues cambios={cambios} cierre={cierre} esperadoAhora={esp} />}
@@ -242,6 +274,15 @@ export default function Cuadre() {
                     🧾 Pedidos de cliente de mostrador con saldo: {r.mostrador_con_saldo.map((m) => `#${m.order_number} (${pesos(m.balance)})`).join(', ')}.
                     Cóbralos completos o cambia el cliente por el real antes de cerrar.
                   </p>
+                )}
+                {contado !== '' && (
+                  <div>
+                    <label className="block text-xs mb-1 text-slate-400">Queda en caja para mañana (la base de mañana)</label>
+                    <CampoDinero value={queda === '' ? nContado : queda} onChange={setQueda} className="py-2 rounded-lg bg-panel-bg border border-panel-border outline-none focus:border-panel-orange" />
+                    <p className="mt-1 text-xs text-slate-500">
+                      {nQueda < nContado ? `Se retiran ${pesos(nContado - nQueda)} al cerrar.` : 'Por defecto queda todo lo contado. Si se saca plata al cerrar, escribe lo que queda.'}
+                    </p>
+                  </div>
                 )}
                 <button onClick={cerrar} disabled={ocupado} className="w-full px-4 py-2.5 rounded-lg bg-panel-orange font-semibold hover:bg-orange-600 disabled:opacity-50">Cerrar caja</button>
               </div>
